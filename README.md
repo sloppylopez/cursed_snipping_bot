@@ -43,11 +43,11 @@ A professional-grade Python trading bot that automatically detects and trades ne
 
 3. **Set up environment variables** (Choose one method):
 
-   **Method 1: Secure Setup (Recommended)**
+   **Method 1: Automated Setup (Recommended)**
    ```bash
-   python setup_env.py
+   python create_env.py
    ```
-   This will help you set up system environment variables securely.
+   This will guide you through creating a `.env` file with your API keys.
 
    **Method 2: Manual Setup**
    ```bash
@@ -93,21 +93,18 @@ If you're experiencing issues with environment variables not being recognized in
 ### Quick Fix Options:
 
 1. **Create a .env file** (Recommended):
-   - Copy the contents from `env_example.txt`
-   - Create a new file called `.env` in your project root
-   - Replace the `${VARIABLE_NAME}` placeholders with your actual values
+   ```bash
+   python create_env.py
+   ```
+   This will guide you through creating a proper `.env` file with your API keys.
 
-2. **Use the PowerShell script**:
+2. **Use PowerShell script** (for Cursor IDE users):
    ```powershell
    .\set_env_vars.ps1
    ```
+   This sets environment variables for the current session only.
 
-3. **Use the batch file**:
-   ```cmd
-   setup_env.bat
-   ```
-
-4. **Set variables manually in Cursor's terminal**:
+3. **Set variables manually in Cursor's terminal**:
    ```powershell
    $env:BINANCE_TESTNET_API_KEY = "your_api_key_here"
    $env:BINANCE_TESTNET_SECRET_KEY = "your_secret_key_here"
