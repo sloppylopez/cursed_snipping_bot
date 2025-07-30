@@ -123,6 +123,8 @@ class FastTradingBot:
             logger.info(f"   📈 Active Positions: {len(active_positions)}")
             logger.info(f"   🎯 Take Profit Target: {self.config.PROFIT_TAKE_PERCENTAGE}%")
             logger.info(f"   🛑 Stop Loss Level: {self.config.STOP_LOSS_PERCENTAGE}%")
+            logger.info(f"   📉 Trailing Stop: {self.config.TRAILING_STOP_PERCENTAGE}% from peak")
+            logger.info(f"   🎯 Partial Profits: {', '.join(map(str, self.config.PARTIAL_TAKE_PERCENTAGES))}%")
             logger.info(f"   💸 Position Size: {self.config.ALLOCATION_PERCENTAGE}% of balance")
             
             if active_positions:
@@ -228,8 +230,10 @@ def parse_arguments():
     # Trading parameters
     parser.add_argument('--allocation', type=float, default=10, help='USDC allocation percentage (default: 10)')
     parser.add_argument('--max-trades', type=int, default=10, help='Maximum trades per day (default: 10)')
-    parser.add_argument('--profit-take', type=float, default=15, help='Take profit percentage (default: 15)')
-    parser.add_argument('--stop-loss', type=float, default=8, help='Stop loss percentage (default: 8)')
+    parser.add_argument('--profit-take', type=float, default=50, help='Take profit percentage (default: 50)')
+    parser.add_argument('--stop-loss', type=float, default=15, help='Stop loss percentage (default: 15)')
+    parser.add_argument('--trailing-stop', type=float, default=20, help='Trailing stop percentage (default: 20)')
+    parser.add_argument('--partial-take', action='store_true', default=True, help='Enable partial profit taking (default: true)')
     
     # Database
     parser.add_argument('--db-file', default='trades.db', help='Database file path (default: trades.db)')
@@ -269,6 +273,8 @@ def create_config_from_args(args):
     config.MAX_TRADES_PER_DAY = args.max_trades
     config.PROFIT_TAKE_PERCENTAGE = args.profit_take
     config.STOP_LOSS_PERCENTAGE = args.stop_loss
+    config.TRAILING_STOP_PERCENTAGE = args.trailing_stop
+    config.PARTIAL_TAKE_PROFIT = args.partial_take
     
     # Database
     config.DATABASE_FILE = args.db_file

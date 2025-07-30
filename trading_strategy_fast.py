@@ -12,6 +12,10 @@ class FastTradingStrategy:
         self.config = config
         self.active_positions = {}
         
+        # Smart profit taking tracking
+        self.position_peaks = {}  # Track highest price for each position
+        self.partial_sales = {}   # Track partial sales for each position
+        
     async def evaluate_new_listing(self, symbol: str, listing_data: Dict) -> bool:
         """Fast evaluation of new listing with minimal checks"""
         try:
@@ -103,6 +107,10 @@ class FastTradingStrategy:
                 'entry_time': time.time()
             }
             
+            # Initialize tracking for smart profit taking
+            self.position_peaks[symbol] = current_price
+            self.partial_sales[symbol] = []
+            
             # Increment daily trade count
             self.db.increment_daily_trade_count()
             
@@ -141,7 +149,7 @@ class FastTradingStrategy:
             logger.error(f"Error recording trade async: {e}")
     
     async def monitor_position(self, symbol: str):
-        """Monitor position with minimal overhead"""
+        """Monitor position with smart profit taking"""
         try:
             if symbol not in self.active_positions:
                 return
@@ -154,21 +162,87 @@ class FastTradingStrategy:
             entry_price = position['entry_price']
             quantity = position['quantity']
             
+            # Update peak price tracking
+            if current_price > self.position_peaks[symbol]:
+                self.position_peaks[symbol] = current_price
+                logger.info(f"   📈 NEW PEAK: {symbol} at ${current_price:.6f}")
+            
             # Calculate P&L
             price_change_pct = ((current_price - entry_price) / entry_price) * 100
+            peak_change_pct = ((self.position_peaks[symbol] - entry_price) / entry_price) * 100
             
-            # Check take profit
-            if price_change_pct >= self.config.PROFIT_TAKE_PERCENTAGE:
-                await self.execute_sell_order(symbol, 'TAKE_PROFIT', current_price)
-                return
+            # Smart Profit Taking Strategy
+            await self.execute_smart_profit_taking(symbol, current_price, price_change_pct, peak_change_pct)
             
-            # Check stop loss
-            if price_change_pct <= -self.config.STOP_LOSS_PERCENTAGE:
+            # Check stop loss (only if not using trailing stop)
+            if not self.config.TRAILING_STOP_ENABLED and price_change_pct <= -self.config.STOP_LOSS_PERCENTAGE:
                 await self.execute_sell_order(symbol, 'STOP_LOSS', current_price)
                 return
             
+            # Check trailing stop loss
+            if self.config.TRAILING_STOP_ENABLED:
+                trailing_stop_price = self.position_peaks[symbol] * (1 - self.config.TRAILING_STOP_PERCENTAGE / 100)
+                if current_price <= trailing_stop_price:
+                    await self.execute_sell_order(symbol, 'TRAILING_STOP', current_price)
+                    return
+            
         except Exception as e:
             logger.error(f"Error monitoring position {symbol}: {e}")
+    
+    async def execute_smart_profit_taking(self, symbol: str, current_price: float, price_change_pct: float, peak_change_pct: float):
+        """Execute smart profit taking strategy"""
+        try:
+            position = self.active_positions[symbol]
+            entry_price = position['entry_price']
+            remaining_quantity = position['quantity']
+            
+            # Partial profit taking at predefined levels
+            if self.config.PARTIAL_TAKE_PROFIT:
+                for i, target_pct in enumerate(self.config.PARTIAL_TAKE_PERCENTAGES):
+                    if price_change_pct >= target_pct:
+                        # Check if we already took profit at this level
+                        if target_pct not in [sale['percentage'] for sale in self.partial_sales.get(symbol, [])]:
+                            # Calculate partial sale quantity
+                            sale_quantity = remaining_quantity * self.config.PARTIAL_TAKE_SIZES[i]
+                            
+                            if sale_quantity > 0:
+                                # Execute partial sale
+                                order = await self.client.place_market_order(symbol, 'SELL', sale_quantity)
+                                if order:
+                                    # Update position
+                                    position['quantity'] -= sale_quantity
+                                    remaining_quantity = position['quantity']
+                                    
+                                    # Record partial sale
+                                    if symbol not in self.partial_sales:
+                                        self.partial_sales[symbol] = []
+                                    self.partial_sales[symbol].append({
+                                        'percentage': target_pct,
+                                        'quantity': sale_quantity,
+                                        'price': current_price,
+                                        'time': time.time()
+                                    })
+                                    
+                                    # Calculate profit from this sale
+                                    profit = (current_price - entry_price) * sale_quantity
+                                    logger.info(f"   🎯 PARTIAL PROFIT: {symbol} +{target_pct}% (${profit:.2f})")
+                                    
+                                    # If we sold everything, close position
+                                    if remaining_quantity <= 0:
+                                        del self.active_positions[symbol]
+                                        del self.position_peaks[symbol]
+                                        if symbol in self.partial_sales:
+                                            del self.partial_sales[symbol]
+                                        logger.info(f"   ✅ POSITION CLOSED: {symbol} - All partial sales completed")
+                                        return
+            
+            # Full position take profit (if not using partial taking)
+            if not self.config.PARTIAL_TAKE_PROFIT and price_change_pct >= self.config.PROFIT_TAKE_PERCENTAGE:
+                await self.execute_sell_order(symbol, 'TAKE_PROFIT', current_price)
+                return
+                
+        except Exception as e:
+            logger.error(f"Error in smart profit taking for {symbol}: {e}")
     
     async def execute_sell_order(self, symbol: str, reason: str, current_price: float):
         """Execute sell order with minimal logging"""
@@ -204,6 +278,10 @@ class FastTradingStrategy:
                     logger.info(f"🎉 PROFIT TAKEN: {symbol} +{profit_loss_pct:.2f}% (${profit_loss:.2f})")
                 elif reason == 'STOP_LOSS':
                     logger.info(f"🛑 STOP LOSS: {symbol} {profit_loss_pct:.2f}% (${profit_loss:.2f})")
+                elif reason == 'TRAILING_STOP':
+                    logger.info(f"📉 TRAILING STOP: {symbol} +{profit_loss_pct:.2f}% (${profit_loss:.2f})")
+                elif reason == 'MANUAL_CLOSE':
+                    logger.info(f"🔧 MANUAL CLOSE: {symbol} {profit_loss_pct:.2f}% (${profit_loss:.2f})")
             
         except Exception as e:
             logger.error(f"Error executing sell order: {e}")

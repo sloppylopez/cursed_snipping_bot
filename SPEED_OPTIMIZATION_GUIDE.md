@@ -69,8 +69,10 @@ python main_fast.py --testnet --minimal-logging --scan-interval 1
 # Trading Settings
 --allocation 10       # USDC allocation % (default: 10)
 --max-trades 10       # Max trades per day (default: 10)
---profit-take 15      # Take profit % (default: 15)
---stop-loss 8         # Stop loss % (default: 8)
+--profit-take 50      # Take profit % (default: 50)
+--stop-loss 15        # Stop loss % (default: 15)
+--trailing-stop 20    # Trailing stop % (default: 20)
+--partial-take        # Enable partial profit taking
 ```
 
 ## ⚡ Performance Comparison
@@ -98,9 +100,11 @@ ASYNC_DATABASE = True            # Async database writes
 ### Trading Settings
 ```python
 MAX_TRADES_PER_DAY = 10          # More opportunities
-PROFIT_TAKE_PERCENTAGE = 15      # Faster exits
-STOP_LOSS_PERCENTAGE = 8         # Tighter stops
+PROFIT_TAKE_PERCENTAGE = 50      # Higher targets for sniper gains
+STOP_LOSS_PERCENTAGE = 15        # Wider stops for volatility
 MAX_POSITION_SIZE_USDC = 50      # Smaller positions
+TRAILING_STOP_ENABLED = True     # Smart trailing stops
+PARTIAL_TAKE_PROFIT = True       # Partial profit taking
 ```
 
 ## 🛡️ Safety Features
@@ -236,6 +240,42 @@ With the optimized bot, you should see:
 - **More trading opportunities**
 - **Lower API usage**
 - **Improved profitability**
+
+## 🎯 Smart Profit Taking Features
+
+### **Partial Profit Taking**
+The bot now takes partial profits at multiple levels:
+- **25% gain**: Sell 20% of position
+- **50% gain**: Sell 20% of position  
+- **100% gain**: Sell 20% of position
+- **200% gain**: Sell 20% of position
+- **500% gain**: Sell 20% of position
+
+This ensures you capture profits while letting winners run!
+
+### **Trailing Stop Loss**
+- **Tracks peak price** for each position
+- **Automatically adjusts** stop loss as price rises
+- **Protects profits** by trailing 20% from peak
+- **Lets winners run** while limiting downside
+
+### **Peak Detection**
+- **Monitors highest price** reached
+- **Logs new peaks** in real-time
+- **Uses peak data** for trailing stops
+- **Helps identify** optimal exit points
+
+### **Example Strategy**
+```bash
+# Conservative sniper
+python main_fast.py --testnet --profit-take 100 --trailing-stop 30
+
+# Aggressive sniper  
+python main_fast.py --testnet --profit-take 500 --trailing-stop 15
+
+# Balanced approach
+python main_fast.py --testnet --profit-take 200 --trailing-stop 25 --partial-take
+```
 
 ## 🔮 Future Optimizations
 

@@ -49,8 +49,17 @@ class OptimizedConfig:
         self.TRADING_PAIR = 'USDC'
         self.ALLOCATION_PERCENTAGE = float(os.getenv('ALLOCATION_PERCENTAGE', '10'))
         self.MAX_TRADES_PER_DAY = int(os.getenv('MAX_TRADES_PER_DAY', '10'))  # Increased for more opportunities
-        self.PROFIT_TAKE_PERCENTAGE = float(os.getenv('PROFIT_TAKE_PERCENTAGE', '15'))  # Lower for faster exits
-        self.STOP_LOSS_PERCENTAGE = float(os.getenv('STOP_LOSS_PERCENTAGE', '8'))  # Tighter stop loss
+        
+        # Smart Profit Taking (Sniper Optimized)
+        self.PROFIT_TAKE_PERCENTAGE = float(os.getenv('PROFIT_TAKE_PERCENTAGE', '50'))  # Higher for sniper gains
+        self.STOP_LOSS_PERCENTAGE = float(os.getenv('STOP_LOSS_PERCENTAGE', '15'))  # Wider stop loss for volatility
+        
+        # Advanced Profit Taking Strategy
+        self.TRAILING_STOP_ENABLED = os.getenv('TRAILING_STOP_ENABLED', 'true').lower() == 'true'
+        self.TRAILING_STOP_PERCENTAGE = float(os.getenv('TRAILING_STOP_PERCENTAGE', '20'))  # Trail 20% from peak
+        self.PARTIAL_TAKE_PROFIT = os.getenv('PARTIAL_TAKE_PROFIT', 'true').lower() == 'true'
+        self.PARTIAL_TAKE_PERCENTAGES = [25, 50, 100, 200, 500]  # Take partial profits at these levels
+        self.PARTIAL_TAKE_SIZES = [0.2, 0.2, 0.2, 0.2, 0.2]  # Sell 20% at each level
         
         # New Listing Detection (Speed Optimized)
         self.MIN_VOLUME_24H = float(os.getenv('MIN_VOLUME_24H', '50000'))  # Lower threshold for faster detection
