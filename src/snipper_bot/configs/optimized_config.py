@@ -84,9 +84,7 @@ class OptimizedConfig:
         self.DATABASE_FILE = os.getenv('DATABASE_FILE', 'trades.db')
         self.ASYNC_DATABASE = os.getenv('ASYNC_DATABASE', 'true').lower() == 'true'  # Async database writes
         
-        # Notification (Minimal for Speed)
-        self.ENABLE_NOTIFICATIONS = os.getenv('ENABLE_NOTIFICATIONS', 'false').lower() == 'true'
-        
+        # Telegram Configuration
         telegram_token = os.getenv('TELEGRAM_BOT_TOKEN')
         if telegram_token and telegram_token.startswith('${') and telegram_token.endswith('}'):
             self.TELEGRAM_BOT_TOKEN = self.expand_env_vars(telegram_token)
@@ -98,6 +96,10 @@ class OptimizedConfig:
             self.TELEGRAM_CHAT_ID = self.expand_env_vars(telegram_chat_id)
         else:
             self.TELEGRAM_CHAT_ID = telegram_chat_id
+        
+        # Enable notifications if Telegram credentials are provided
+        has_telegram = bool(self.TELEGRAM_BOT_TOKEN and self.TELEGRAM_CHAT_ID)
+        self.ENABLE_NOTIFICATIONS = os.getenv('ENABLE_NOTIFICATIONS', str(has_telegram)).lower() == 'true'
     
     def expand_env_vars(self, value):
         """Expand environment variable references in a string"""

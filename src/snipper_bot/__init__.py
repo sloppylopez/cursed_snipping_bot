@@ -29,6 +29,7 @@ from .configs.optimized_config import OptimizedConfig
 # Utility imports
 from .utils.logger import setup_logger
 from .utils.helpers import validate_api_keys
+from .utils.telegram import TelegramNotifier
 
 __all__ = [
     "FastTradingBot",
@@ -38,4 +39,5 @@ __all__ = [
     "OptimizedConfig",
     "setup_logger",
     "validate_api_keys",
+    "TelegramNotifier",
 ] 

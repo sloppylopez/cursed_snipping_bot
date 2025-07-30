@@ -29,6 +29,13 @@ def create_env_file():
     live_api_key = input("🔑 Binance Live API Key (press Enter to skip): ").strip()
     live_secret_key = input("🔐 Binance Live Secret Key (press Enter to skip): ").strip()
     
+    # Ask for Telegram configuration (optional)
+    print("\n📱 Telegram Notifications (optional):")
+    print("   Get your bot token from @BotFather")
+    print("   Get your chat ID by messaging @userinfobot")
+    telegram_token = input("🤖 Telegram Bot Token (press Enter to skip): ").strip()
+    telegram_chat_id = input("💬 Telegram Chat ID (press Enter to skip): ").strip()
+    
     # Create .env content
     env_content = f"""# Binance API Configuration
 # Created by create_env.py
@@ -75,10 +82,10 @@ LOG_FILE=trading_bot.log
 # Database
 DATABASE_FILE=trades.db
 
-# Notifications (Optional)
-ENABLE_NOTIFICATIONS=false
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_CHAT_ID=
+# Telegram Notifications (Optional)
+ENABLE_NOTIFICATIONS=true
+TELEGRAM_BOT_TOKEN={telegram_token}
+TELEGRAM_CHAT_ID={telegram_chat_id}
 """
     
     # Write to .env file

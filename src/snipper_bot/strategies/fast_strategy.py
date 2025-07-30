@@ -6,10 +6,11 @@ from ..core.database import TradeDatabase
 from ..configs.optimized_config import OptimizedConfig
 
 class FastTradingStrategy:
-    def __init__(self, binance_client, database: TradeDatabase, config: OptimizedConfig):
+    def __init__(self, binance_client, database: TradeDatabase, config: OptimizedConfig, bot=None):
         self.client = binance_client
         self.db = database
         self.config = config
+        self.bot = bot  # Reference to main bot for notifications
         self.active_positions = {}
         
         # Smart profit taking tracking
@@ -92,6 +93,10 @@ class FastTradingStrategy:
             if not order:
                 logger.error(f"Failed to place buy order for {symbol}")
                 return None
+            
+            # Send Telegram notification
+            if self.bot:
+                await self.bot.notify_trade(symbol, 'BUY', current_price, quantity, "New Listing")
             
             # Record trade in database (async if enabled)
             if self.config.ASYNC_DATABASE:
@@ -227,6 +232,10 @@ class FastTradingStrategy:
                                     profit = (current_price - entry_price) * sale_quantity
                                     logger.info(f"   🎯 PARTIAL PROFIT: {symbol} +{target_pct}% (${profit:.2f})")
                                     
+                                    # Send Telegram notification for partial profit
+                                    if self.bot:
+                                        await self.bot.notify_profit(symbol, target_pct, profit, f"Partial Sale ({target_pct}%)")
+                                    
                                     # If we sold everything, close position
                                     if remaining_quantity <= 0:
                                         del self.active_positions[symbol]
@@ -269,6 +278,13 @@ class FastTradingStrategy:
                 asyncio.create_task(self.update_trade_status_async(symbol, 'closed', current_price, profit_loss))
             else:
                 self.update_trade_status_sync(symbol, 'closed', current_price, profit_loss)
+            
+            # Send Telegram notification
+            if self.bot:
+                if profit_loss >= 0:
+                    await self.bot.notify_profit(symbol, profit_loss_pct, profit_loss, reason)
+                else:
+                    await self.bot.notify_loss(symbol, profit_loss_pct, abs(profit_loss), reason)
             
             # Remove from active positions
             del self.active_positions[symbol]

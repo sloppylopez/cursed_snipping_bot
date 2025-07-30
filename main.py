@@ -68,6 +68,12 @@ Examples:
     parser.add_argument('--db-file', default='trades.db', 
                        help='Database file path (default: trades.db)')
     
+    # Notifications
+    parser.add_argument('--notifications', action='store_true', 
+                       help='Enable Telegram notifications (default: auto-detect)')
+    parser.add_argument('--no-notifications', action='store_true', 
+                       help='Disable Telegram notifications')
+    
     return parser.parse_args()
 
 
@@ -109,6 +115,12 @@ def create_config_from_args(args):
     
     # Database
     config.DATABASE_FILE = args.db_file
+    
+    # Notifications
+    if args.notifications:
+        config.ENABLE_NOTIFICATIONS = True
+    elif args.no_notifications:
+        config.ENABLE_NOTIFICATIONS = False
     
     return config
 

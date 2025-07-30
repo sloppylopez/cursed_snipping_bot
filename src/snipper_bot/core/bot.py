@@ -13,14 +13,18 @@ from ..configs.optimized_config import OptimizedConfig
 from ..clients.fast_binance_client import FastBinanceClient
 from ..strategies.fast_strategy import FastTradingStrategy
 from .database import TradeDatabase
+from ..utils.telegram import TelegramNotifier
 
 class FastTradingBot:
     def __init__(self, config: OptimizedConfig):
         self.config = config
         self.client = FastBinanceClient(config.BINANCE_API_KEY, config.BINANCE_SECRET_KEY, config)
         self.db = TradeDatabase(config.DATABASE_FILE)
-        self.strategy = FastTradingStrategy(self.client, self.db, config)
+        self.strategy = FastTradingStrategy(self.client, self.db, config, self)
         self.running = False
+        
+        # Initialize Telegram notifier
+        self.telegram = TelegramNotifier(config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
         
         # Set up signal handlers for graceful shutdown
         signal.signal(signal.SIGINT, self.signal_handler)
@@ -36,6 +40,14 @@ class FastTradingBot:
         try:
             # Start the client
             await self.client.start()
+            
+            # Test Telegram connection
+            if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+                telegram_connected = await self.telegram.test_connection()
+                if telegram_connected:
+                    await self.telegram.send_notification("Bot Started", "🚀 Snipper Bot is now running and monitoring for new listings!", "🤖")
+                else:
+                    logger.warning("📱 Telegram connection failed - notifications disabled")
             
             # Set up new listing callback
             self.client.add_new_listing_callback(self.strategy.handle_new_listing)
@@ -57,6 +69,7 @@ class FastTradingBot:
             
         except Exception as e:
             logger.error(f"Error during initialization: {e}")
+            await self.notify_error(f"Initialization failed: {e}", "Bot startup")
             return False
     
     async def scan_for_new_listings(self):
@@ -76,6 +89,13 @@ class FastTradingBot:
                     for listing in new_listings:
                         symbol = listing['symbol']
                         logger.info(f"   📈 New Listing: {symbol}")
+                
+                # Send notifications for new listings
+                for listing in new_listings:
+                    symbol = listing['symbol']
+                    price = float(listing.get('price', 0))
+                    volume_24h = float(listing.get('volume', 0))
+                    await self.notify_new_listing(symbol, price, volume_24h)
                 
                 # Process listings in parallel for speed
                 tasks = []
@@ -100,6 +120,36 @@ class FastTradingBot:
                 await self.strategy.monitor_all_positions()
         except Exception as e:
             logger.error(f"Error monitoring positions: {e}")
+    
+    async def send_telegram_notification(self, message: str):
+        """Send a Telegram notification"""
+        if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+            await self.telegram.send_message(message)
+    
+    async def notify_new_listing(self, symbol: str, price: float, volume_24h: float = None):
+        """Send new listing notification"""
+        if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+            await self.telegram.send_new_listing_notification(symbol, price, volume_24h)
+    
+    async def notify_trade(self, symbol: str, action: str, price: float, quantity: float, reason: str = ""):
+        """Send trade notification"""
+        if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+            await self.telegram.send_trade_notification(symbol, action, price, quantity, reason)
+    
+    async def notify_profit(self, symbol: str, profit_pct: float, profit_usdc: float, reason: str = ""):
+        """Send profit notification"""
+        if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+            await self.telegram.send_profit_notification(symbol, profit_pct, profit_usdc, reason)
+    
+    async def notify_loss(self, symbol: str, loss_pct: float, loss_usdc: float, reason: str = ""):
+        """Send loss notification"""
+        if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+            await self.telegram.send_loss_notification(symbol, loss_pct, loss_usdc, reason)
+    
+    async def notify_error(self, error: str, context: str = ""):
+        """Send error notification"""
+        if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+            await self.telegram.send_error_notification(error, context)
     
     async def print_status(self):
         """Print current bot status"""
@@ -196,6 +246,10 @@ class FastTradingBot:
         try:
             logger.info("Shutting down bot...")
             
+            # Send shutdown notification
+            if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+                await self.telegram.send_notification("Bot Shutdown", "🛑 Snipper Bot is shutting down...", "🔴")
+            
             # Close all positions
             await self.strategy.close_all_positions()
             
@@ -206,6 +260,7 @@ class FastTradingBot:
             
         except Exception as e:
             logger.error(f"Error during shutdown: {e}")
+            await self.notify_error(f"Shutdown error: {e}", "Bot shutdown")
 
 def parse_arguments():
     """Parse command line arguments"""

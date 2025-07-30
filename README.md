@@ -22,6 +22,7 @@ A professional-grade Python trading bot that automatically detects and trades ne
 - **🛡️ Risk Management**: Daily trade limits, position sizing, stop losses
 - **📊 Real-time Monitoring**: Live P&L tracking and position management
 - **🔧 Configurable**: Extensive command-line options and environment variables
+- **📱 Telegram Notifications**: Real-time alerts for trades, profits, and errors
 - **🧪 Testnet Support**: Safe testing with fake money
 - **📈 Database Tracking**: Complete trade history and performance analytics
 
@@ -88,9 +89,39 @@ STOP_LOSS_PERCENTAGE=15
 TRAILING_STOP_ENABLED=true
 TRAILING_STOP_PERCENTAGE=20
 PARTIAL_TAKE_PROFIT=true
+
+# Telegram Notifications (Optional)
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=your_chat_id
+ENABLE_NOTIFICATIONS=true
 ```
 
-### 2. Run in Testnet Mode
+### 2. Set up Telegram Notifications (Optional)
+
+Get notifications on your phone when trades are executed:
+
+1. **Create a Telegram Bot**:
+   - Message `@BotFather` on Telegram
+   - Send `/newbot` and follow the instructions
+   - Copy the bot token
+
+2. **Get Your Chat ID**:
+   - Message `@userinfobot` on Telegram
+   - Copy your user ID
+
+3. **Add to .env file**:
+   ```env
+   TELEGRAM_BOT_TOKEN=your_bot_token_here
+   TELEGRAM_CHAT_ID=your_chat_id_here
+   ENABLE_NOTIFICATIONS=true
+   ```
+
+4. **Test notifications**:
+   ```bash
+   python test_telegram.py
+   ```
+
+### 3. Run in Testnet Mode
 
 ```bash
 # Basic testnet run
@@ -98,6 +129,9 @@ python main.py --testnet
 
 # With custom settings
 python main.py --testnet --profit-take 100 --allocation 15
+
+# With notifications
+python main.py --testnet --notifications
 ```
 
 ### 3. Run in Live Mode (BE CAREFUL!)
