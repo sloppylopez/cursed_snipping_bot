@@ -116,19 +116,20 @@ def show_instructions():
 
 This script helps you set up environment variables securely for the trading bot.
 
-METHOD 1: System Environment Variables (Recommended)
+METHOD 1: System Environment Variables (MAXIMUM SECURITY) ⭐ RECOMMENDED
 - Your sensitive data is stored in your system environment
-- The .env file only contains references to system variables
+- The .env file only contains references to system variables (${VARIABLE_NAME})
 - Safe to commit to git repositories
+- Highest security standards - no API keys in files
 
-METHOD 2: Direct .env File
+METHOD 2: Direct .env File (LESS SECURE)
 - Edit the .env file directly with your values
 - Faster setup but less secure
 - Never commit .env file to git
 
 Which method would you prefer?
-1. System Environment Variables (Recommended)
-2. Direct .env File
+1. System Environment Variables (MAXIMUM SECURITY) ⭐
+2. Direct .env File (LESS SECURE)
 3. Show instructions only
 """)
 
@@ -154,7 +155,7 @@ def main():
         # Direct .env file
         create_env_file()
         print("""
-📝 DIRECT .ENV FILE SETUP
+📝 DIRECT .ENV FILE SETUP (LESS SECURE)
 
 1. Edit the .env file that was just created
 2. Replace the ${VARIABLE_NAME} references with your actual values:
@@ -171,35 +172,47 @@ BINANCE_SECRET_KEY=xyz789uvw012...
 BINANCE_TESTNET=true
 ALLOCATION_PERCENTAGE=10
 ...
+
+⚠️  SECURITY WARNING: This method stores API keys directly in files.
+   Consider using Method 1 for maximum security.
 """)
         
     elif choice == '3':
         print("""
 📚 SETUP INSTRUCTIONS
 
-SECURE METHOD (Recommended):
+MAXIMUM SECURITY METHOD (Recommended):
 1. Run this script and choose option 1
 2. Enter your API keys when prompted
 3. Restart your terminal
 4. The bot will automatically use your system environment variables
+5. The .env file will contain ${VARIABLE_NAME} references (safe for git)
 
-QUICK METHOD:
+QUICK METHOD (Less Secure):
 1. Run this script and choose option 2
 2. Edit the .env file with your actual API keys
 3. ⚠️  Never commit .env file to git!
 
-MANUAL SETUP:
+MANUAL SETUP (Maximum Security):
 1. Copy env_example.txt to .env
 2. Set your system environment variables:
    
    Windows (PowerShell):
    [Environment]::SetEnvironmentVariable("BINANCE_API_KEY", "your_key", "User")
+   [Environment]::SetEnvironmentVariable("BINANCE_SECRET_KEY", "your_secret", "User")
    
    Linux/macOS:
    export BINANCE_API_KEY="your_key"
    export BINANCE_SECRET_KEY="your_secret"
    
-3. Edit .env file to use ${VARIABLE_NAME} references
+3. The .env file will automatically use ${VARIABLE_NAME} references
+4. ✅ Safe to commit to git - no API keys in files!
+
+🔐 SECURITY BENEFITS:
+- API keys stored in system environment (not files)
+- .env file contains only references
+- Safe to share code without exposing secrets
+- Follows enterprise security standards
 """)
     
     else:

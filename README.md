@@ -1,6 +1,14 @@
 # Binance New Listing Trading Bot
 
+> ⚠️ **🚨 CRITICAL WARNING: READ [DISCLAIMER.md](DISCLAIMER.md) BEFORE USING THIS SOFTWARE** ⚠️
+> 
+> **This software involves EXTREME financial risk. You can lose ALL of your invested capital.**
+> 
+> **By using this software, you acknowledge that you have read and agree to the terms in [DISCLAIMER.md](DISCLAIMER.md)**
+
 A professional-grade Python trading bot that automatically detects and trades new coin listings on Binance. The bot monitors for new listings using WebSocket connections and REST API calls, then executes trades based on configurable parameters.
+
+**⚠️ USE AT YOUR OWN RISK - EDUCATIONAL PURPOSES ONLY**
 
 ## Features
 
@@ -58,9 +66,9 @@ A professional-grade Python trading bot that automatically detects and trades ne
    - Enable spot trading permissions
    - Set `BINANCE_TESTNET=true` for testing
    
-   **Security Note**: The bot supports two methods for storing API credentials:
-   - **System Environment Variables** (Recommended): Store credentials in your system environment
-   - **Direct .env File**: Store credentials directly in .env file (never commit to git)
+       **Security Note**: The bot supports two methods for storing API credentials:
+    - **System Environment Variables** (Maximum Security): Store credentials in your system environment, .env file contains only references (${VARIABLE_NAME})
+    - **Direct .env File** (Less Secure): Store credentials directly in .env file (never commit to git)
 
 2. **Trading Parameters**:
    - `ALLOCATION_PERCENTAGE`: Percentage of USDC to use per trade (default: 10%)
@@ -210,15 +218,20 @@ The bot provides comprehensive logging:
 - 7-day log retention
 - Different log levels (INFO, DEBUG, ERROR)
 
-## Risk Warnings
+## ⚠️ **CRITICAL RISK WARNINGS**
 
-⚠️ **IMPORTANT**: This bot involves real money trading. Please understand:
+**🚨 BEFORE USING THIS BOT, YOU MUST READ THE [DISCLAIMER.md](DISCLAIMER.md) FILE**
+
+This bot involves **real money trading** and is **extremely risky**:
 
 1. **Cryptocurrency trading is highly risky**
 2. **New listings can be extremely volatile**
 3. **Past performance doesn't guarantee future results**
 4. **Only trade with money you can afford to lose**
 5. **Test thoroughly on testnet before using real funds**
+6. **You can lose ALL of your invested capital**
+
+**By using this software, you acknowledge that you have read and agree to the terms in [DISCLAIMER.md](DISCLAIMER.md)**
 
 ## Best Practices
 
@@ -254,19 +267,31 @@ The bot provides comprehensive logging:
 - Test on Binance testnet first
 - Monitor the bot's performance closely
 
-## Legal Disclaimer
+## ⚖️ **Legal Disclaimer**
 
-This software is for educational and personal use only. Users are responsible for:
-- Complying with local regulations
-- Understanding tax implications
-- Managing their own risk
-- Making informed trading decisions
+**🚨 CRITICAL: READ [DISCLAIMER.md](DISCLAIMER.md) BEFORE USING THIS SOFTWARE**
 
-The authors are not responsible for any financial losses incurred through the use of this software.
+This software is for **educational and personal use only**. By using this software, you acknowledge that:
 
-## License
+- **You have read and agree to the terms in [DISCLAIMER.md](DISCLAIMER.md)**
+- **You understand the extreme risks involved in cryptocurrency trading**
+- **You are responsible for complying with all applicable laws and regulations**
+- **You are responsible for understanding tax implications**
+- **You are responsible for managing your own risk**
+- **You are responsible for making informed trading decisions**
+- **You are trading with money you can afford to lose**
 
-This project is provided as-is for educational purposes. Use at your own risk.
+**The author(s) are NOT responsible for any financial losses incurred through the use of this software.**
+
+**By downloading, installing, or using this software, you acknowledge that you have read, understood, and agree to be bound by the disclaimer.**
+
+## 📄 **License**
+
+This project is provided **as-is for educational purposes only**. 
+
+**Use at your own risk.**
+
+**By using this software, you acknowledge that you have read, understood, and agree to be bound by the terms in [DISCLAIMER.md](DISCLAIMER.md).**
 
 ## Contributing
 
