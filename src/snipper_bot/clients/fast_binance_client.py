@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Callable
 from binance.client import Client
 from binance.exceptions import BinanceAPIException, BinanceOrderException
 from loguru import logger
-from config_optimized import OptimizedConfig
+from ..configs.optimized_config import OptimizedConfig
 
 class FastBinanceClient:
     def __init__(self, api_key: str, secret_key: str, config: OptimizedConfig):

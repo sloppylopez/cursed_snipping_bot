@@ -9,10 +9,10 @@ import signal
 import time
 import schedule
 from loguru import logger
-from config_optimized import OptimizedConfig
-from binance_client_fast import FastBinanceClient
-from trading_strategy_fast import FastTradingStrategy
-from database import TradeDatabase
+from ..configs.optimized_config import OptimizedConfig
+from ..clients.fast_binance_client import FastBinanceClient
+from ..strategies.fast_strategy import FastTradingStrategy
+from .database import TradeDatabase
 
 class FastTradingBot:
     def __init__(self, config: OptimizedConfig):

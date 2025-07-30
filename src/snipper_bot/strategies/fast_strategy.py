@@ -2,8 +2,8 @@ import asyncio
 import time
 from typing import Dict, List, Optional
 from loguru import logger
-from database import TradeDatabase
-from config_optimized import OptimizedConfig
+from ..core.database import TradeDatabase
+from ..configs.optimized_config import OptimizedConfig
 
 class FastTradingStrategy:
     def __init__(self, binance_client, database: TradeDatabase, config: OptimizedConfig):
