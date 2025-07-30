@@ -1,0 +1,196 @@
+import sqlite3
+import json
+from datetime import datetime
+from typing import Dict, List, Optional
+from loguru import logger
+
+class TradeDatabase:
+    def __init__(self, db_file: str = 'trades.db'):
+        self.db_file = db_file
+        self.init_database()
+    
+    def init_database(self):
+        """Initialize the database with required tables"""
+        with sqlite3.connect(self.db_file) as conn:
+            cursor = conn.cursor()
+            
+            # Table for tracking new listings
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS new_listings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT UNIQUE NOT NULL,
+                    base_asset TEXT NOT NULL,
+                    quote_asset TEXT NOT NULL,
+                    listing_time TIMESTAMP NOT NULL,
+                    initial_price REAL,
+                    volume_24h REAL,
+                    market_cap REAL,
+                    status TEXT DEFAULT 'detected'
+                )
+            ''')
+            
+            # Table for tracking trades
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS trades (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT NOT NULL,
+                    side TEXT NOT NULL,
+                    quantity REAL NOT NULL,
+                    price REAL NOT NULL,
+                    total_cost REAL NOT NULL,
+                    timestamp TIMESTAMP NOT NULL,
+                    status TEXT DEFAULT 'open',
+                    profit_loss REAL DEFAULT 0,
+                    close_price REAL,
+                    close_time TIMESTAMP,
+                    listing_id INTEGER,
+                    FOREIGN KEY (listing_id) REFERENCES new_listings (id)
+                )
+            ''')
+            
+            # Table for tracking daily trade limits
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS daily_trades (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date DATE UNIQUE NOT NULL,
+                    trade_count INTEGER DEFAULT 0,
+                    total_volume REAL DEFAULT 0
+                )
+            ''')
+            
+            conn.commit()
+    
+    def add_new_listing(self, symbol: str, base_asset: str, quote_asset: str, 
+                       initial_price: float = None, volume_24h: float = None, 
+                       market_cap: float = None) -> int:
+        """Add a new listing to the database"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT OR REPLACE INTO new_listings 
+                    (symbol, base_asset, quote_asset, listing_time, initial_price, volume_24h, market_cap)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                ''', (symbol, base_asset, quote_asset, datetime.now(), 
+                     initial_price, volume_24h, market_cap))
+                conn.commit()
+                return cursor.lastrowid
+        except Exception as e:
+            logger.error(f"Error adding new listing: {e}")
+            return None
+    
+    def record_trade(self, symbol: str, side: str, quantity: float, price: float, 
+                    total_cost: float, listing_id: int = None) -> int:
+        """Record a new trade"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO trades 
+                    (symbol, side, quantity, price, total_cost, timestamp, listing_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                ''', (symbol, side, quantity, price, total_cost, datetime.now(), listing_id))
+                conn.commit()
+                return cursor.lastrowid
+        except Exception as e:
+            logger.error(f"Error recording trade: {e}")
+            return None
+    
+    def update_trade_status(self, trade_id: int, status: str, 
+                          close_price: float = None, profit_loss: float = None):
+        """Update trade status and close information"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                if close_price and profit_loss is not None:
+                    cursor.execute('''
+                        UPDATE trades 
+                        SET status = ?, close_price = ?, profit_loss = ?, close_time = ?
+                        WHERE id = ?
+                    ''', (status, close_price, profit_loss, datetime.now(), trade_id))
+                else:
+                    cursor.execute('''
+                        UPDATE trades 
+                        SET status = ?
+                        WHERE id = ?
+                    ''', (status, trade_id))
+                conn.commit()
+        except Exception as e:
+            logger.error(f"Error updating trade status: {e}")
+    
+    def get_daily_trade_count(self, date: str = None) -> int:
+        """Get the number of trades for a specific date"""
+        if date is None:
+            date = datetime.now().strftime('%Y-%m-%d')
+        
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT trade_count FROM daily_trades WHERE date = ?
+                ''', (date,))
+                result = cursor.fetchone()
+                return result[0] if result else 0
+        except Exception as e:
+            logger.error(f"Error getting daily trade count: {e}")
+            return 0
+    
+    def increment_daily_trade_count(self, date: str = None):
+        """Increment the daily trade count"""
+        if date is None:
+            date = datetime.now().strftime('%Y-%m-%d')
+        
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT OR REPLACE INTO daily_trades (date, trade_count)
+                    VALUES (?, COALESCE((SELECT trade_count FROM daily_trades WHERE date = ?), 0) + 1)
+                ''', (date, date))
+                conn.commit()
+        except Exception as e:
+            logger.error(f"Error incrementing daily trade count: {e}")
+    
+    def get_open_trades(self) -> List[Dict]:
+        """Get all open trades"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT id, symbol, side, quantity, price, total_cost, timestamp
+                    FROM trades WHERE status = 'open'
+                ''')
+                columns = [description[0] for description in cursor.description]
+                return [dict(zip(columns, row)) for row in cursor.fetchall()]
+        except Exception as e:
+            logger.error(f"Error getting open trades: {e}")
+            return []
+    
+    def get_recent_listings(self, hours: int = 24) -> List[Dict]:
+        """Get recent listings within specified hours"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT * FROM new_listings 
+                    WHERE listing_time >= datetime('now', '-{} hours')
+                    ORDER BY listing_time DESC
+                '''.format(hours))
+                columns = [description[0] for description in cursor.description]
+                return [dict(zip(columns, row)) for row in cursor.fetchall()]
+        except Exception as e:
+            logger.error(f"Error getting recent listings: {e}")
+            return []
+    
+    def is_symbol_traded(self, symbol: str) -> bool:
+        """Check if a symbol has been traded before"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT COUNT(*) FROM trades WHERE symbol = ?
+                ''', (symbol,))
+                return cursor.fetchone()[0] > 0
+        except Exception as e:
+            logger.error(f"Error checking if symbol traded: {e}")
+            return False 
