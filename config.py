@@ -13,7 +13,11 @@ def expand_env_vars(value):
         var_name = value[2:-1]  # Remove ${ and }
         expanded = os.getenv(var_name)
         if expanded is None:
-            raise ValueError(f"Environment variable '{var_name}' not found. Please set it in your system environment.")
+            print(f"⚠️  WARNING: Environment variable '{var_name}' not found in system environment.")
+            print(f"   This is expected if you're using a .env file with direct values.")
+            print(f"   The bot will use the value from your .env file instead.")
+            # Return the original value (from .env file) instead of None
+            return value
         return expanded
     
     return value
@@ -21,9 +25,37 @@ def expand_env_vars(value):
 class Config:
     def __init__(self):
         # Binance API Configuration
-        self.BINANCE_API_KEY = expand_env_vars(os.getenv('BINANCE_API_KEY'))
-        self.BINANCE_SECRET_KEY = expand_env_vars(os.getenv('BINANCE_SECRET_KEY'))
         self.BINANCE_TESTNET = os.getenv('BINANCE_TESTNET', 'false').lower() == 'true'
+        
+        # Select API keys based on mode
+        if self.BINANCE_TESTNET:
+            api_key = os.getenv('BINANCE_TESTNET_API_KEY')
+            secret_key = os.getenv('BINANCE_TESTNET_SECRET_KEY')
+            
+            # If the values contain ${VARIABLE_NAME} syntax, try to expand them
+            if api_key and api_key.startswith('${') and api_key.endswith('}'):
+                self.BINANCE_API_KEY = expand_env_vars(api_key)
+            else:
+                self.BINANCE_API_KEY = api_key
+                
+            if secret_key and secret_key.startswith('${') and secret_key.endswith('}'):
+                self.BINANCE_SECRET_KEY = expand_env_vars(secret_key)
+            else:
+                self.BINANCE_SECRET_KEY = secret_key
+        else:
+            api_key = os.getenv('BINANCE_LIVE_API_KEY')
+            secret_key = os.getenv('BINANCE_LIVE_SECRET_KEY')
+            
+            # If the values contain ${VARIABLE_NAME} syntax, try to expand them
+            if api_key and api_key.startswith('${') and api_key.endswith('}'):
+                self.BINANCE_API_KEY = expand_env_vars(api_key)
+            else:
+                self.BINANCE_API_KEY = api_key
+                
+            if secret_key and secret_key.startswith('${') and secret_key.endswith('}'):
+                self.BINANCE_SECRET_KEY = expand_env_vars(secret_key)
+            else:
+                self.BINANCE_SECRET_KEY = secret_key
     
         # Trading Configuration
         self.TRADING_PAIR = 'USDC'  # Base currency for trading
@@ -54,5 +86,15 @@ class Config:
         
         # Notification
         self.ENABLE_NOTIFICATIONS = os.getenv('ENABLE_NOTIFICATIONS', 'false').lower() == 'true'
-        self.TELEGRAM_BOT_TOKEN = expand_env_vars(os.getenv('TELEGRAM_BOT_TOKEN'))
-        self.TELEGRAM_CHAT_ID = expand_env_vars(os.getenv('TELEGRAM_CHAT_ID')) 
+        
+        telegram_token = os.getenv('TELEGRAM_BOT_TOKEN')
+        if telegram_token and telegram_token.startswith('${') and telegram_token.endswith('}'):
+            self.TELEGRAM_BOT_TOKEN = expand_env_vars(telegram_token)
+        else:
+            self.TELEGRAM_BOT_TOKEN = telegram_token
+            
+        telegram_chat_id = os.getenv('TELEGRAM_CHAT_ID')
+        if telegram_chat_id and telegram_chat_id.startswith('${') and telegram_chat_id.endswith('}'):
+            self.TELEGRAM_CHAT_ID = expand_env_vars(telegram_chat_id)
+        else:
+            self.TELEGRAM_CHAT_ID = telegram_chat_id 

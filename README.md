@@ -86,6 +86,45 @@ A professional-grade Python trading bot that automatically detects and trades ne
 - `MIN_VOLUME_24H`: Minimum 24h volume requirement (default: 100,000 USDC)
 - `MIN_MARKET_CAP`: Minimum market cap requirement (default: 1,000,000 USDC)
 
+## 🚨 Environment Variables Issue Fix
+
+If you're experiencing issues with environment variables not being recognized in Cursor IDE (while they work in regular PowerShell), here are several solutions:
+
+### Quick Fix Options:
+
+1. **Create a .env file** (Recommended):
+   - Copy the contents from `env_example.txt`
+   - Create a new file called `.env` in your project root
+   - Replace the `${VARIABLE_NAME}` placeholders with your actual values
+
+2. **Use the PowerShell script**:
+   ```powershell
+   .\set_env_vars.ps1
+   ```
+
+3. **Use the batch file**:
+   ```cmd
+   setup_env.bat
+   ```
+
+4. **Set variables manually in Cursor's terminal**:
+   ```powershell
+   $env:BINANCE_TESTNET_API_KEY = "your_api_key_here"
+   $env:BINANCE_TESTNET_SECRET_KEY = "your_secret_key_here"
+   $env:BINANCE_TESTNET = "true"
+   ```
+
+### Why this happens:
+- Cursor's integrated terminal doesn't always inherit system environment variables
+- The bot is designed to use system environment variables for security
+- Different terminals can have different environment contexts
+
+### Verification:
+After setting up, verify with:
+```powershell
+echo $env:BINANCE_TESTNET_API_KEY
+```
+
 ## Usage
 
 ### Quick Start (Recommended)

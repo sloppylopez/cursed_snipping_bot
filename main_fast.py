@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""
+Ultra-Fast Binance New Listing Sniper Bot
+Optimized for maximum speed while respecting API limits
+"""
+
+import asyncio
+import signal
+import time
+import schedule
+from loguru import logger
+from config_optimized import OptimizedConfig
+from binance_client_fast import FastBinanceClient
+from trading_strategy_fast import FastTradingStrategy
+from database import TradeDatabase
+
+class FastTradingBot:
+    def __init__(self, config: OptimizedConfig):
+        self.config = config
+        self.client = FastBinanceClient(config.BINANCE_API_KEY, config.BINANCE_SECRET_KEY, config)
+        self.db = TradeDatabase(config.DATABASE_FILE)
+        self.strategy = FastTradingStrategy(self.client, self.db, config)
+        self.running = False
+        
+        # Set up signal handlers for graceful shutdown
+        signal.signal(signal.SIGINT, self.signal_handler)
+        signal.signal(signal.SIGTERM, self.signal_handler)
+    
+    def signal_handler(self, signum, frame):
+        """Handle shutdown signals"""
+        logger.info("Shutdown signal received. Closing bot gracefully...")
+        self.running = False
+    
+    async def initialize(self):
+        """Initialize the bot"""
+        try:
+            # Start the client
+            await self.client.start()
+            
+            # Set up new listing callback
+            self.client.add_new_listing_callback(self.strategy.handle_new_listing)
+            
+            # Load existing positions from database
+            open_trades = self.db.get_open_trades()
+            for trade in open_trades:
+                symbol = trade['symbol']
+                self.strategy.active_positions[symbol] = {
+                    'entry_price': trade['price'],
+                    'quantity': trade['quantity'],
+                    'order_id': trade.get('id'),
+                    'entry_time': time.time()
+                }
+            
+            logger.info(f"Loaded {len(self.strategy.active_positions)} existing positions")
+            
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error during initialization: {e}")
+            return False
+    
+    async def scan_for_new_listings(self):
+        """Fast scan for new listings"""
+        try:
+            if not self.config.MINIMAL_LOGGING:
+                logger.info(f"🔍 SCANNING FOR NEW LISTINGS...")
+                logger.info(f"   📊 Exchange: Binance")
+                logger.info(f"   💰 Target Pairs: USDC pairs only")
+                logger.info(f"   🕐 Scan Time: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+            
+            new_listings = await self.client.scan_for_new_listings()
+            
+            if new_listings:
+                if not self.config.MINIMAL_LOGGING:
+                    logger.info(f"   🎯 FOUND {len(new_listings)} NEW LISTING(S)!")
+                    for listing in new_listings:
+                        symbol = listing['symbol']
+                        logger.info(f"   📈 New Listing: {symbol}")
+                
+                # Process listings in parallel for speed
+                tasks = []
+                for listing in new_listings:
+                    symbol = listing['symbol']
+                    task = self.strategy.handle_new_listing(symbol, listing)
+                    tasks.append(task)
+                
+                if tasks:
+                    await asyncio.gather(*tasks, return_exceptions=True)
+            else:
+                if not self.config.MINIMAL_LOGGING:
+                    logger.info(f"   ⏳ No new listings found - continuing to monitor...")
+            
+        except Exception as e:
+            logger.error(f"❌ ERROR: Error scanning for new listings: {e}")
+    
+    async def monitor_positions(self):
+        """Monitor active positions"""
+        try:
+            if self.strategy.active_positions:
+                await self.strategy.monitor_all_positions()
+        except Exception as e:
+            logger.error(f"Error monitoring positions: {e}")
+    
+    async def print_status(self):
+        """Print current bot status"""
+        try:
+            if self.config.MINIMAL_LOGGING:
+                return
+            
+            # Get account balance
+            usdc_balance = await self.client.get_balance(self.config.TRADING_PAIR)
+            
+            # Get daily trade count
+            daily_trades = self.db.get_daily_trade_count()
+            
+            # Get active positions
+            active_positions = self.strategy.get_active_positions()
+            
+            mode = "TESTNET" if self.config.BINANCE_TESTNET else "LIVE"
+            logger.info(f"🤖 === BOT STATUS ({mode}) ===")
+            logger.info(f"   💰 USDC Balance: ${usdc_balance:.2f}")
+            logger.info(f"   📊 Daily Trades: {daily_trades}/{self.config.MAX_TRADES_PER_DAY}")
+            logger.info(f"   📈 Active Positions: {len(active_positions)}")
+            logger.info(f"   🎯 Take Profit Target: {self.config.PROFIT_TAKE_PERCENTAGE}%")
+            logger.info(f"   🛑 Stop Loss Level: {self.config.STOP_LOSS_PERCENTAGE}%")
+            logger.info(f"   💸 Position Size: {self.config.ALLOCATION_PERCENTAGE}% of balance")
+            
+            if active_positions:
+                logger.info(f"   📋 ACTIVE POSITIONS:")
+                total_pnl = 0
+                for symbol, position in active_positions.items():
+                    current_price = await self.client.get_symbol_price(symbol)
+                    if current_price:
+                        pnl_pct = ((current_price - position['entry_price']) / position['entry_price']) * 100
+                        pnl_usdc = (current_price - position['entry_price']) * position['quantity']
+                        total_pnl += pnl_usdc
+                        
+                        status_emoji = "🟢" if pnl_pct > 0 else "🔴"
+                        logger.info(f"      {status_emoji} {symbol}: {pnl_pct:+.2f}% (${pnl_usdc:+.2f})")
+                        logger.info(f"         Entry: ${position['entry_price']:.6f} | Current: ${current_price:.6f}")
+                
+                logger.info(f"   📊 TOTAL P&L: ${total_pnl:+.2f}")
+            else:
+                logger.info(f"   ⏳ No active positions - waiting for new listings...")
+            
+            logger.info(f"   🔍 Scanning every {self.config.SCAN_INTERVAL_SECONDS} seconds")
+            logger.info(f"   📈 Monitoring positions every 30 seconds")
+            
+        except Exception as e:
+            logger.error(f"❌ ERROR: Error printing status: {e}")
+    
+    async def run(self):
+        """Main bot loop optimized for speed"""
+        try:
+            # Initialize
+            if not await self.initialize():
+                logger.error("Failed to initialize bot")
+                return
+            
+            self.running = True
+            logger.info("🚀 Starting FAST trading bot...")
+            logger.info(f"📊 Mode: {'TESTNET (Safe Testing)' if self.config.BINANCE_TESTNET else 'LIVE (Real Money)'}")
+            logger.info(f"⚡ Scan Interval: {self.config.SCAN_INTERVAL_SECONDS} seconds")
+            logger.info(f"🔍 Logging: {'Minimal' if self.config.MINIMAL_LOGGING else 'Verbose'}")
+            logger.info("--------------------------------------------------")
+            
+            # Main loop with minimal overhead
+            while self.running:
+                try:
+                    # Scan for new listings
+                    await self.scan_for_new_listings()
+                    
+                    # Monitor positions
+                    await self.monitor_positions()
+                    
+                    # Print status (only if not minimal logging)
+                    if not self.config.MINIMAL_LOGGING:
+                        await self.print_status()
+                    
+                    # Wait for next scan
+                    await asyncio.sleep(self.config.SCAN_INTERVAL_SECONDS)
+                    
+                except Exception as e:
+                    logger.error(f"Error in main loop: {e}")
+                    await asyncio.sleep(1)
+            
+        except Exception as e:
+            logger.error(f"Fatal error in bot: {e}")
+        finally:
+            await self.shutdown()
+    
+    async def shutdown(self):
+        """Graceful shutdown"""
+        try:
+            logger.info("Shutting down bot...")
+            
+            # Close all positions
+            await self.strategy.close_all_positions()
+            
+            # Stop client
+            await self.client.stop()
+            
+            logger.info("Bot shutdown complete")
+            
+        except Exception as e:
+            logger.error(f"Error during shutdown: {e}")
+
+def parse_arguments():
+    """Parse command line arguments"""
+    import argparse
+    
+    parser = argparse.ArgumentParser(description='Ultra-Fast Binance New Listing Sniper Bot')
+    
+    # Mode selection
+    parser.add_argument('--testnet', action='store_true', help='Run in testnet mode (safe testing)')
+    parser.add_argument('--live', action='store_true', help='Run in live mode (real money)')
+    
+    # API configuration
+    parser.add_argument('--api-key', help='Binance API key')
+    parser.add_argument('--secret-key', help='Binance secret key')
+    
+    # Speed optimization
+    parser.add_argument('--scan-interval', type=int, default=3, help='Scan interval in seconds (default: 3)')
+    parser.add_argument('--websocket', action='store_true', default=True, help='Enable WebSocket (default: true)')
+    parser.add_argument('--minimal-logging', action='store_true', help='Minimal logging for speed (default: verbose for testnet)')
+    parser.add_argument('--verbose', action='store_true', help='Verbose logging (overrides minimal-logging)')
+    
+    # Trading parameters
+    parser.add_argument('--allocation', type=float, default=10, help='USDC allocation percentage (default: 10)')
+    parser.add_argument('--max-trades', type=int, default=10, help='Maximum trades per day (default: 10)')
+    parser.add_argument('--profit-take', type=float, default=15, help='Take profit percentage (default: 15)')
+    parser.add_argument('--stop-loss', type=float, default=8, help='Stop loss percentage (default: 8)')
+    
+    # Database
+    parser.add_argument('--db-file', default='trades.db', help='Database file path (default: trades.db)')
+    
+    return parser.parse_args()
+
+def create_config_from_args(args):
+    """Create config from command line arguments"""
+    config = OptimizedConfig()
+    
+    # Override with command line arguments
+    if args.testnet:
+        config.BINANCE_TESTNET = True
+    elif args.live:
+        config.BINANCE_TESTNET = False
+    
+    if args.api_key:
+        config.BINANCE_API_KEY = args.api_key
+    if args.secret_key:
+        config.BINANCE_SECRET_KEY = args.secret_key
+    
+    # Speed settings
+    config.SCAN_INTERVAL_SECONDS = args.scan_interval
+    config.WEBSOCKET_ENABLED = args.websocket
+    
+    # Logging settings - verbose by default for testnet
+    if args.verbose:
+        config.MINIMAL_LOGGING = False
+    elif args.minimal_logging:
+        config.MINIMAL_LOGGING = True
+    else:
+        # Default: verbose for testnet, minimal for live
+        config.MINIMAL_LOGGING = not config.BINANCE_TESTNET
+    
+    # Trading settings
+    config.ALLOCATION_PERCENTAGE = args.allocation
+    config.MAX_TRADES_PER_DAY = args.max_trades
+    config.PROFIT_TAKE_PERCENTAGE = args.profit_take
+    config.STOP_LOSS_PERCENTAGE = args.stop_loss
+    
+    # Database
+    config.DATABASE_FILE = args.db_file
+    
+    return config
+
+async def main():
+    """Main entry point"""
+    try:
+        # Parse arguments
+        args = parse_arguments()
+        
+        # Create config
+        config = create_config_from_args(args)
+        
+        # Set up logging
+        logger.remove()
+        if config.MINIMAL_LOGGING:
+            logger.add(lambda msg: print(msg, end=""), level="ERROR")  # Only errors
+        else:
+            logger.add(lambda msg: print(msg, end=""), level="INFO")
+        
+        # Create and run bot
+        bot = FastTradingBot(config)
+        await bot.run()
+        
+    except KeyboardInterrupt:
+        logger.info("Bot stopped by user")
+    except Exception as e:
+        logger.error(f"Fatal error: {e}")
+
+if __name__ == "__main__":
+    asyncio.run(main()) 
