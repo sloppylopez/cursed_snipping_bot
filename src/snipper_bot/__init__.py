@@ -40,4 +40,4 @@ __all__ = [
     "setup_logger",
     "validate_api_keys",
     "TelegramNotifier",
-] 
+]

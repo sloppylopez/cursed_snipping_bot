@@ -6,4 +6,4 @@ This module contains different configuration classes and settings.
 
 from .optimized_config import OptimizedConfig
 
-__all__ = ["OptimizedConfig"] 
+__all__ = ["OptimizedConfig"]

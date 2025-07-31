@@ -8,4 +8,4 @@ from .logger import setup_logger
 from .helpers import validate_api_keys
 from .telegram import TelegramNotifier
 
-__all__ = ["setup_logger", "validate_api_keys", "TelegramNotifier"] 
+__all__ = ["setup_logger", "validate_api_keys", "TelegramNotifier"]
