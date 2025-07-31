@@ -57,7 +57,7 @@ def setup_demo_data():
                 print(f"  ℹ️  Found {existing_count} existing records")
                 return True
         
-        # Add ONLY real trading pairs for demo (NO FAKE PAIRS!)
+        # Add ONLY real trading pairs for demo 
         real_pairs = [
             ("BTCUSDC", "BTC", "USDC", 45000.00, 1000000, 850000000),
             ("ETHUSDC", "ETH", "USDC", 2800.00, 500000, 340000000)
