@@ -74,6 +74,14 @@ Examples:
     parser.add_argument('--no-notifications', action='store_true', 
                        help='Disable Telegram notifications')
     
+    # Web interface
+    parser.add_argument('--web', action='store_true', 
+                       help='Start web dashboard instead of CLI bot')
+    parser.add_argument('--web-host', default='127.0.0.1', 
+                       help='Web server host (default: 127.0.0.1)')
+    parser.add_argument('--web-port', type=int, default=8000, 
+                       help='Web server port (default: 8000)')
+    
     return parser.parse_args()
 
 
@@ -146,9 +154,28 @@ def validate_config(config):
 
 async def main():
     """Main entry point"""
+    import signal
+    import asyncio
+    
+    # Global shutdown flag
+    shutdown_event = asyncio.Event()
+    
+    def signal_handler(signum, frame):
+        print(f"\n🛑 Received signal {signum}, shutting down...")
+        shutdown_event.set()
+    
+    # Set up signal handlers
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
     try:
         # Parse arguments
         args = parse_arguments()
+        
+        # Check if web dashboard is requested
+        if args.web:
+            await start_web_dashboard(args)
+            return
         
         # Create config
         config = create_config_from_args(args)
@@ -162,12 +189,88 @@ async def main():
         
         # Create and run bot
         bot = FastTradingBot(config)
-        await bot.run()
+        
+        # Run bot with shutdown monitoring
+        bot_task = asyncio.create_task(bot.run())
+        shutdown_task = asyncio.create_task(shutdown_event.wait())
+        
+        # Wait for either bot completion or shutdown signal
+        done, pending = await asyncio.wait([bot_task, shutdown_task], return_when=asyncio.FIRST_COMPLETED)
+        
+        # If shutdown was triggered, stop the bot
+        if shutdown_task in done:
+            print("🛑 Shutdown signal received, stopping bot...")
+            bot.running = False
+            
+            # Cancel bot task if still running
+            if not bot_task.done():
+                bot_task.cancel()
+                try:
+                    await bot_task
+                except asyncio.CancelledError:
+                    pass
+        
+        # Cancel any remaining tasks
+        for task in pending:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         
     except KeyboardInterrupt:
         print("\n🛑 Bot stopped by user")
     except Exception as e:
         print(f"❌ Fatal error: {e}")
+        sys.exit(1)
+
+
+async def start_web_dashboard(args):
+    """Start the web dashboard"""
+    try:
+        from snipper_bot.web.api import run_web_server
+        
+        # Create config
+        config = create_config_from_args(args)
+        
+        print("🌐 Starting Snipper Bot Web Dashboard")
+        print("=" * 50)
+        print(f"📊 Server: http://{args.web_host}:{args.web_port}")
+        print(f"🤖 Mode: {'TESTNET' if config.BINANCE_TESTNET else 'LIVE'}")
+        print(f"🔑 API Keys: {'✅ Configured' if config.BINANCE_API_KEY else '❌ Missing'}")
+        print(f"💬 Telegram: {'✅ Configured' if config.TELEGRAM_BOT_TOKEN else '❌ Missing'}")
+        print()
+        print("Dashboard Features:")
+        print("  • Real-time bot monitoring and control")
+        print("  • Active positions with live P&L")
+        print("  • Trade history and analytics")
+        print("  • Configuration management")
+        print("  • WebSocket real-time updates")
+        print()
+        
+        if not config.BINANCE_TESTNET:
+            print("🚨 WARNING: LIVE mode selected - Real money trading!")
+            response = input("Are you sure you want to continue? (yes/no): ")
+            if response.lower() != 'yes':
+                print("❌ Web dashboard startup cancelled")
+                return
+        
+        print(f"🚀 Starting web server...")
+        print("🔗 Open your browser and navigate to the URL above")
+        print("🛑 Press Ctrl+C to stop the server")
+        print()
+        
+        # Run the web server (this blocks)
+        try:
+            await run_web_server(config, host=args.web_host, port=args.web_port)
+        except KeyboardInterrupt:
+            print("\n🛑 Web dashboard stopped by user")
+        except Exception as e:
+            print(f"❌ Web dashboard error: {e}")
+            raise
+        
+    except Exception as e:
+        print(f"❌ Error starting web dashboard: {e}")
         sys.exit(1)
 
 

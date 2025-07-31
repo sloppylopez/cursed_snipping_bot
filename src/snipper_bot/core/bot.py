@@ -32,6 +32,12 @@ class FastTradingBot:
     
     def signal_handler(self, signum, frame):
         """Handle shutdown signals"""
+        if not self.running:
+            # Already shutting down, force exit
+            logger.warning("Multiple shutdown signals received, forcing exit...")
+            import os
+            os._exit(1)
+        
         logger.info("Shutdown signal received. Closing bot gracefully...")
         self.running = False
     
@@ -219,21 +225,42 @@ class FastTradingBot:
             # Main loop with minimal overhead
             while self.running:
                 try:
+                    # Check if we should still be running
+                    if not self.running:
+                        break
+                    
                     # Scan for new listings
                     await self.scan_for_new_listings()
                     
+                    # Check again after potentially long operation
+                    if not self.running:
+                        break
+                    
                     # Monitor positions
                     await self.monitor_positions()
+                    
+                    # Check again after potentially long operation
+                    if not self.running:
+                        break
                     
                     # Print status (only if not minimal logging)
                     if not self.config.MINIMAL_LOGGING:
                         await self.print_status()
                     
-                    # Wait for next scan
-                    await asyncio.sleep(self.config.SCAN_INTERVAL_SECONDS)
+                    # Wait for next scan (with frequent checks for shutdown)
+                    for _ in range(self.config.SCAN_INTERVAL_SECONDS):
+                        if not self.running:
+                            break
+                        await asyncio.sleep(1)
                     
+                except KeyboardInterrupt:
+                    logger.info("KeyboardInterrupt received in main loop")
+                    self.running = False
+                    break
                 except Exception as e:
                     logger.error(f"Error in main loop: {e}")
+                    if not self.running:
+                        break
                     await asyncio.sleep(1)
             
         except Exception as e:

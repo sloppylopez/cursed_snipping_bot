@@ -1,6 +1,14 @@
 graph TB
     subgraph "🤖 Snipper Bot Architecture"
         A[main.py<br/>CLI Entry Point] --> B[Bot Core]
+        A --> WEB[Web Dashboard<br/>--web flag]
+    end
+    
+    subgraph "🌐 Web Interface Layer"
+        WEB --> FAST[FastAPI Server<br/>HTTP + WebSocket]
+        FAST --> DASH[Dashboard UI<br/>Real-time Monitoring]
+        FAST --> API[REST API<br/>Bot Control]
+        FAST --> WS[WebSocket<br/>Live Updates]
     end
     
     subgraph "📦 Core Components"
@@ -11,8 +19,8 @@ graph TB
     end
     
     subgraph "🔄 Trading Engine"
-        C --> G[New Listing Scanner<br/>3s intervals]
-        C --> H[Position Monitor<br/>30s intervals]
+        C --> G[New Listing Scanner<br/>30s intervals]
+        C --> H[Position Monitor<br/>Real-time]
         C --> I[Rate Limiting<br/>API Protection]
         
         D --> J[Position Sizing<br/>10% allocation]
@@ -24,6 +32,7 @@ graph TB
         M[SQLite Database<br/>trades.db] --> N[Trade Records]
         M --> O[Position Tracking]
         M --> P[Daily Limits]
+        M --> Q1[New Listings History]
     end
     
     subgraph "🔗 External APIs"
@@ -33,7 +42,28 @@ graph TB
     
     subgraph "⚙️ Configuration"
         S[.env File<br/>API Keys]
-        T[Command Line Args<br/>--testnet, --notifications]
+        T[Command Line Args<br/>--testnet, --notifications, --web]
+    end
+    
+    subgraph "📂 Project Structure"
+        ROOT[Root Directory<br/>main.py, requirements.txt]
+        SRC[src/snipper_bot/<br/>Core Package]
+        SCRIPTS[scripts/<br/>Utility Scripts]
+        DOCS[docs/<br/>Documentation]
+    end
+    
+    subgraph "🛠️ Utility Scripts"
+        SCRIPTS --> WS1[web_server.py<br/>Standalone Web Server]
+        SCRIPTS --> DEMO[demo_web.py<br/>Demo Data Setup]
+        SCRIPTS --> CLEAN[clean_demo_data.py<br/>Database Cleanup]
+        SCRIPTS --> SETUP[setup_telegram.py<br/>Bot Configuration]
+        SCRIPTS --> START[start_dashboard.py<br/>One-click Launch]
+        SCRIPTS --> CHECK[check_database.py<br/>Database Inspector]
+    end
+    
+    subgraph "📚 Documentation"
+        DOCS --> WEBDOCS[docs/web/<br/>Web Interface Docs]
+        DOCS --> GENERAL[General Documentation]
     end
     
     subgraph "🧪 Future AI Layer"
@@ -42,27 +72,43 @@ graph TB
         W[Performance Analytics<br/>Smart Insights]
     end
     
-    %% Connections
+    %% Core Connections
     C --> Q
     E --> R
     D --> M
     B --> S
     A --> T
+    FAST --> M
+    FAST --> C
+    FAST --> B
+    
+    %% Web Dashboard Connections
+    WS --> DASH
+    API --> B
     
     %% Future connections (dotted)
     B -.-> U
     U -.-> V
     V -.-> W
+    FAST -.-> W
     
     %% Styling
     classDef core fill:#ff9999,stroke:#333,stroke-width:2px
+    classDef web fill:#66ff66,stroke:#333,stroke-width:2px
     classDef trading fill:#99ccff,stroke:#333,stroke-width:2px
     classDef data fill:#99ff99,stroke:#333,stroke-width:2px
     classDef external fill:#ffcc99,stroke:#333,stroke-width:2px
+    classDef structure fill:#ffeb3b,stroke:#333,stroke-width:2px
+    classDef scripts fill:#9c27b0,stroke:#333,stroke-width:2px
+    classDef docs fill:#ff5722,stroke:#333,stroke-width:2px
     classDef future fill:#e6e6fa,stroke:#333,stroke-width:1px,stroke-dasharray: 5 5
     
     class B,C,D,E,F core
+    class WEB,FAST,DASH,API,WS web
     class G,H,I,J,K,L trading
-    class M,N,O,P data
+    class M,N,O,P,Q1 data
     class Q,R external
+    class ROOT,SRC,SCRIPTS,DOCS structure
+    class WS1,DEMO,CLEAN,SETUP,START,CHECK scripts
+    class WEBDOCS,GENERAL docs
     class U,V,W future
