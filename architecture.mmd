@@ -1,0 +1,68 @@
+graph TB
+    subgraph "🤖 Snipper Bot Architecture"
+        A[main.py<br/>CLI Entry Point] --> B[Bot Core]
+    end
+    
+    subgraph "📦 Core Components"
+        B --> C[FastBinanceClient<br/>API & WebSocket]
+        B --> D[FastTradingStrategy<br/>Smart Profit Taking]
+        B --> E[TelegramNotifier<br/>Real-time Alerts]
+        B --> F[OptimizedConfig<br/>Performance Settings]
+    end
+    
+    subgraph "🔄 Trading Engine"
+        C --> G[New Listing Scanner<br/>3s intervals]
+        C --> H[Position Monitor<br/>30s intervals]
+        C --> I[Rate Limiting<br/>API Protection]
+        
+        D --> J[Position Sizing<br/>10% allocation]
+        D --> K[Partial Profits<br/>25%, 50%, 100%, 200%, 500%]
+        D --> L[Trailing Stop Loss<br/>20% from peak]
+    end
+    
+    subgraph "📊 Data Layer"
+        M[SQLite Database<br/>trades.db] --> N[Trade Records]
+        M --> O[Position Tracking]
+        M --> P[Daily Limits]
+    end
+    
+    subgraph "🔗 External APIs"
+        Q[Binance Testnet/Live<br/>REST + WebSocket]
+        R[Telegram Bot API<br/>Notifications]
+    end
+    
+    subgraph "⚙️ Configuration"
+        S[.env File<br/>API Keys]
+        T[Command Line Args<br/>--testnet, --notifications]
+    end
+    
+    subgraph "🧪 Future AI Layer"
+        U[Backtest Engine<br/>Historical Analysis]
+        V[Strategy Optimizer<br/>AI-Assisted]
+        W[Performance Analytics<br/>Smart Insights]
+    end
+    
+    %% Connections
+    C --> Q
+    E --> R
+    D --> M
+    B --> S
+    A --> T
+    
+    %% Future connections (dotted)
+    B -.-> U
+    U -.-> V
+    V -.-> W
+    
+    %% Styling
+    classDef core fill:#ff9999,stroke:#333,stroke-width:2px
+    classDef trading fill:#99ccff,stroke:#333,stroke-width:2px
+    classDef data fill:#99ff99,stroke:#333,stroke-width:2px
+    classDef external fill:#ffcc99,stroke:#333,stroke-width:2px
+    classDef future fill:#e6e6fa,stroke:#333,stroke-width:1px,stroke-dasharray: 5 5
+    
+    class B,C,D,E,F core
+    class G,H,I,J,K,L trading
+    class M,N,O,P data
+    class Q,R external
+    class U,V,W future
