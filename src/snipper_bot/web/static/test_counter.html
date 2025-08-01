@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Counter Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #0f172a;
+            color: white;
+        }
+        #counter {
+            font-size: 3rem;
+            font-weight: bold;
+            margin: 20px 0;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <h1>Counter Test</h1>
+    <div id="counter">00:00:00</div>
+    <button id="start">Start</button>
+    <button id="pause">Pause</button>
+    <button id="reset">Reset</button>
+
+    <script>
+        // EXACT copy of your working HTML example
+        (() => {
+            let seconds = 0;
+            let interval = null;
+            const counterEl = document.getElementById('counter');
+            const startBtn = document.getElementById('start');
+            const pauseBtn = document.getElementById('pause');
+            const resetBtn = document.getElementById('reset');
+
+            const format = (s) => {
+                const h = Math.floor(s / 3600).toString().padStart(2, '0');
+                const m = Math.floor((s % 3600) / 60).toString().padStart(2, '0');
+                const sec = (s % 60).toString().padStart(2, '0');
+                return `${h}:${m}:${sec}`;
+            };
+
+            const render = () => {
+                counterEl.textContent = format(seconds);
+                console.log(`Counter: ${seconds} -> ${format(seconds)}`);
+            };
+
+            const start = () => {
+                if (interval) return;
+                interval = setInterval(() => {
+                    seconds++;
+                    render();
+                }, 1000);
+                startBtn.disabled = true;
+                pauseBtn.disabled = false;
+                console.log('Counter started');
+            };
+
+            const pause = () => {
+                if (interval) {
+                    clearInterval(interval);
+                    interval = null;
+                }
+                startBtn.disabled = false;
+                pauseBtn.disabled = true;
+                console.log('Counter paused');
+            };
+
+            const reset = () => {
+                pause();
+                seconds = 0;
+                render();
+                console.log('Counter reset');
+            };
+
+            startBtn.addEventListener('click', start);
+            pauseBtn.addEventListener('click', pause);
+            resetBtn.addEventListener('click', reset);
+
+            // initial state
+            pauseBtn.disabled = true;
+            render();
+            
+            // Auto-start for testing
+            setTimeout(start, 1000);
+            console.log('Test counter loaded - will auto-start in 1 second');
+        })();
+    </script>
+</body>
+</html>

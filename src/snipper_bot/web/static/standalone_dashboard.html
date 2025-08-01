@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Snipper Bot Dashboard</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <style>
+        :root {
+            --bg: #0f172a;
+            --fg: #f0f9ff;
+            --accent: #6366f1;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 20px;
+            background: var(--bg);
+            color: var(--fg);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            line-height: 1.6;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #334155;
+        }
+        .uptime {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--success);
+            font-feature-settings: "tnum";
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 600;
+            color: white;
+            transition: filter .2s, transform .15s;
+        }
+        button:hover { filter: brightness(1.1); }
+        button:active { transform: scale(.97); }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .btn-success { background: var(--success); }
+        .btn-danger { background: var(--danger); }
+        .btn-warning { background: var(--warning); }
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--danger);
+        }
+        .status-dot.running { background: var(--success); }
+        .info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-top: 30px;
+        }
+        .info-card {
+            background: rgba(255,255,255,0.05);
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+        }
+        .info-card h3 {
+            margin: 0 0 10px 0;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            opacity: 0.7;
+        }
+        .info-card .value {
+            font-size: 1.5rem;
+            font-weight: 700;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>Snipper Bot Dashboard</h1>
+            <div class="status">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Stopped</span>
+                <span style="margin-left: 20px;">Uptime: <span class="uptime" id="uptime">00:00:00</span></span>
+            </div>
+        </div>
+        <div class="controls">
+            <button class="btn-success" id="startBtn">Start Bot</button>
+            <button class="btn-danger" id="stopBtn" disabled>Stop Bot</button>
+            <button class="btn-warning" id="panicBtn" disabled>Panic Sell</button>
+        </div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-card">
+            <h3>Balance</h3>
+            <div class="value" id="balance">$0.00</div>
+        </div>
+        <div class="info-card">
+            <h3>Total P&L</h3>
+            <div class="value" id="pnl">$0.00</div>
+        </div>
+        <div class="info-card">
+            <h3>Active Positions</h3>
+            <div class="value" id="positions">0</div>
+        </div>
+        <div class="info-card">
+            <h3>Daily Trades</h3>
+            <div class="value" id="trades">0/50</div>
+        </div>
+    </div>
+
+    <script>
+        // EXACT COPY of your working counter logic
+        (() => {
+            console.log('🚀 Standalone dashboard loading...');
+            
+            // Uptime counter (exactly like your working HTML)
+            let uptimeSeconds = 0;
+            let uptimeInterval = null;
+            let botRunning = false;
+            
+            const uptimeEl = document.getElementById('uptime');
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            const startBtn = document.getElementById('startBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            const panicBtn = document.getElementById('panicBtn');
+
+            const formatUptime = (s) => {
+                const h = Math.floor(s / 3600).toString().padStart(2, '0');
+                const m = Math.floor((s % 3600) / 60).toString().padStart(2, '0');
+                const sec = (s % 60).toString().padStart(2, '0');
+                return `${h}:${m}:${sec}`;
+            };
+
+            const renderUptime = () => {
+                uptimeEl.textContent = formatUptime(uptimeSeconds);
+            };
+
+            const startUptime = () => {
+                if (uptimeInterval) return;
+                uptimeInterval = setInterval(() => {
+                    if (botRunning) {
+                        uptimeSeconds++;
+                        renderUptime();
+                        console.log(`Uptime: ${uptimeSeconds}`);
+                    }
+                }, 1000);
+                console.log('✅ Uptime counter started');
+            };
+
+            const stopUptime = () => {
+                if (uptimeInterval) {
+                    clearInterval(uptimeInterval);
+                    uptimeInterval = null;
+                }
+                uptimeSeconds = 0;
+                renderUptime();
+                console.log('⏹️ Uptime counter stopped');
+            };
+
+            const updateBotStatus = (running) => {
+                botRunning = running;
+                if (running) {
+                    statusDot.classList.add('running');
+                    statusText.textContent = 'Running';
+                    startBtn.disabled = true;
+                    stopBtn.disabled = false;
+                    panicBtn.disabled = false;
+                    uptimeSeconds = 0; // Reset to 0 when starting
+                } else {
+                    statusDot.classList.remove('running');
+                    statusText.textContent = 'Stopped';
+                    startBtn.disabled = false;
+                    stopBtn.disabled = true;
+                    panicBtn.disabled = true;
+                    stopUptime();
+                }
+            };
+
+            // API calls
+            const startBot = async () => {
+                try {
+                    const response = await fetch('/api/bot/start', { method: 'POST' });
+                    if (response.ok) {
+                        updateBotStatus(true);
+                        console.log('🚀 Bot started');
+                    }
+                } catch (error) {
+                    console.error('Error starting bot:', error);
+                }
+            };
+
+            const stopBot = async () => {
+                try {
+                    const response = await fetch('/api/bot/stop', { method: 'POST' });
+                    if (response.ok) {
+                        updateBotStatus(false);
+                        console.log('⏹️ Bot stopped');
+                    }
+                } catch (error) {
+                    console.error('Error stopping bot:', error);
+                }
+            };
+
+            const panicSell = async () => {
+                if (!confirm('🚨 PANIC SELL: Sell all positions immediately?')) return;
+                try {
+                    const response = await fetch('/api/bot/panic-sell', { method: 'POST' });
+                    if (response.ok) {
+                        console.log('🚨 Panic sell executed');
+                    }
+                } catch (error) {
+                    console.error('Error executing panic sell:', error);
+                }
+            };
+
+            // Event listeners
+            startBtn.addEventListener('click', startBot);
+            stopBtn.addEventListener('click', stopBot);
+            panicBtn.addEventListener('click', panicSell);
+
+            // Initialize
+            renderUptime();
+            startUptime(); // Start the uptime timer immediately
+            updateBotStatus(false); // Initial state
+            
+            // Load status from API
+            const loadStatus = async () => {
+                try {
+                    const response = await fetch('/api/status');
+                    if (response.ok) {
+                        const status = await response.json();
+                        updateBotStatus(status.running);
+                        document.getElementById('balance').textContent = `$${status.usdc_balance.toFixed(2)}`;
+                        document.getElementById('pnl').textContent = `$${status.total_pnl.toFixed(2)}`;
+                        document.getElementById('positions').textContent = status.active_positions;
+                        document.getElementById('trades').textContent = `${status.daily_trades}/${status.max_daily_trades}`;
+                        
+                        // Sync uptime with server if bot is running
+                        if (status.running) {
+                            uptimeSeconds = status.uptime_seconds;
+                            renderUptime();
+                        }
+                    }
+                } catch (error) {
+                    console.error('Error loading status:', error);
+                }
+            };
+
+            loadStatus();
+            setInterval(loadStatus, 5000); // Refresh every 5 seconds
+            
+            console.log('✅ Standalone dashboard initialized');
+        })();
+    </script>
+</body>
+</html>

@@ -147,6 +147,32 @@ class SnipperBotAPI:
             """Main dashboard page"""
             return self.templates.TemplateResponse("dashboard.html", {"request": request})
         
+        @self.app.get("/test-counter", response_class=HTMLResponse)
+        async def test_counter():
+            """Test counter page - pure static HTML"""
+            static_path = Path(__file__).parent / "static"
+            test_file = static_path / "test_counter.html"
+            with open(test_file, 'r', encoding='utf-8') as f:
+                return HTMLResponse(content=f.read())
+        
+        @self.app.get("/debug-timer", response_class=HTMLResponse)
+        async def debug_timer():
+            """Debug timer page - test all timer methods"""
+            static_path = Path(__file__).parent / "static"
+            debug_file = static_path / "debug_timer.html"
+            with open(debug_file, 'r', encoding='utf-8') as f:
+                return HTMLResponse(content=f.read())
+        
+        @self.app.get("/standalone", response_class=HTMLResponse)
+        async def standalone_dashboard():
+            """Standalone dashboard - pure HTML like your working counter"""
+            static_path = Path(__file__).parent / "static"
+            standalone_file = static_path / "standalone_dashboard.html"
+            with open(standalone_file, 'r', encoding='utf-8') as f:
+                return HTMLResponse(content=f.read())
+        
+
+        
         @self.app.websocket("/ws")
         async def websocket_endpoint(websocket: WebSocket):
             """WebSocket endpoint for real-time updates"""

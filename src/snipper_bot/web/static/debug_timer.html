@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Timer Debug</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background: #000; color: #0f0; }
+        .test { margin: 10px 0; padding: 10px; border: 1px solid #0f0; }
+    </style>
+</head>
+<body>
+    <h1>Timer Debug Tests</h1>
+    
+    <div class="test">
+        <h3>Test 1: Basic setInterval</h3>
+        <div id="test1">Starting...</div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 2: Date.now() difference</h3>
+        <div id="test2">Starting...</div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 3: requestAnimationFrame</h3>
+        <div id="test3">Starting...</div>
+    </div>
+    
+    <div class="test">
+        <h3>Test 4: setTimeout chain</h3>
+        <div id="test4">Starting...</div>
+    </div>
+
+    <script>
+        console.log('=== TIMER DEBUG STARTING ===');
+        
+        // Test 1: Basic setInterval
+        let count1 = 0;
+        setInterval(() => {
+            count1++;
+            document.getElementById('test1').textContent = `setInterval tick: ${count1}`;
+            console.log(`Test 1 - setInterval: ${count1}`);
+        }, 1000);
+        
+        // Test 2: Date.now() based
+        let startTime = Date.now();
+        setInterval(() => {
+            const elapsed = Math.floor((Date.now() - startTime) / 1000);
+            document.getElementById('test2').textContent = `Date.now() elapsed: ${elapsed}s`;
+            console.log(`Test 2 - Date.now(): ${elapsed}s`);
+        }, 100); // Check every 100ms
+        
+        // Test 3: requestAnimationFrame
+        let count3 = 0;
+        let lastTime3 = 0;
+        function raf3(time) {
+            if (time - lastTime3 >= 1000) {
+                count3++;
+                document.getElementById('test3').textContent = `requestAnimationFrame: ${count3}`;
+                console.log(`Test 3 - RAF: ${count3}`);
+                lastTime3 = time;
+            }
+            requestAnimationFrame(raf3);
+        }
+        requestAnimationFrame(raf3);
+        
+        // Test 4: setTimeout chain
+        let count4 = 0;
+        function timeout4() {
+            count4++;
+            document.getElementById('test4').textContent = `setTimeout chain: ${count4}`;
+            console.log(`Test 4 - setTimeout: ${count4}`);
+            setTimeout(timeout4, 1000);
+        }
+        timeout4();
+        
+        console.log('All timers started');
+        
+        // Log browser info
+        console.log(`User Agent: ${navigator.userAgent}`);
+        console.log(`Platform: ${navigator.platform}`);
+        console.log(`CPU cores: ${navigator.hardwareConcurrency}`);
+        
+        // Check if any timers are being throttled
+        let perfStart = performance.now();
+        setTimeout(() => {
+            let perfEnd = performance.now();
+            console.log(`setTimeout 1000ms actual delay: ${perfEnd - perfStart}ms`);
+        }, 1000);
+    </script>
+</body>
+</html>
