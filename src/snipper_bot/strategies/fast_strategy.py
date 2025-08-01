@@ -98,18 +98,21 @@ class FastTradingStrategy:
             if self.bot:
                 await self.bot.notify_trade(symbol, 'BUY', current_price, quantity, "New Listing")
             
-            # Record trade in database (async if enabled)
+            # Record trade in database and get trade_id
+            trade_id = None
             if self.config.ASYNC_DATABASE:
+                # For async, we'll start the task and update trade_id when it completes
                 asyncio.create_task(self.record_trade_async(symbol, 'BUY', quantity, current_price, listing_data))
             else:
-                self.record_trade_sync(symbol, 'BUY', quantity, current_price, listing_data)
+                trade_id = self.record_trade_sync(symbol, 'BUY', quantity, current_price, listing_data)
             
             # Add to active positions
             self.active_positions[symbol] = {
                 'entry_price': current_price,
                 'quantity': quantity,
                 'order_id': order['orderId'],
-                'entry_time': time.time()
+                'entry_time': time.time(),
+                'trade_id': trade_id  # Store trade_id for later use (async will update this)
             }
             
             # Initialize tracking for smart profit taking
@@ -130,7 +133,7 @@ class FastTradingStrategy:
             logger.error(f"Error executing buy order: {e}")
             return None
     
-    def record_trade_sync(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict):
+    def record_trade_sync(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict) -> int:
         """Record trade synchronously"""
         try:
             total_cost = quantity * price
@@ -140,18 +143,27 @@ class FastTradingStrategy:
                 quote_asset=listing_data.get('quote_asset', ''),
                 initial_price=price
             )
-            self.db.record_trade(symbol, side, quantity, price, total_cost, listing_id)
+            trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, listing_id)
+            return trade_id
         except Exception as e:
             logger.error(f"Error recording trade: {e}")
+            return None
     
-    async def record_trade_async(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict):
+    async def record_trade_async(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict) -> int:
         """Record trade asynchronously"""
         try:
             # Run in thread pool to avoid blocking
             loop = asyncio.get_event_loop()
-            await loop.run_in_executor(None, self.record_trade_sync, symbol, side, quantity, price, listing_data)
+            trade_id = await loop.run_in_executor(None, self.record_trade_sync, symbol, side, quantity, price, listing_data)
+            
+            # Update active position with trade_id if it exists
+            if trade_id and symbol in self.active_positions:
+                self.active_positions[symbol]['trade_id'] = trade_id
+            
+            return trade_id
         except Exception as e:
             logger.error(f"Error recording trade async: {e}")
+            return None
     
     async def monitor_position(self, symbol: str):
         """Monitor position with smart profit taking"""
@@ -305,8 +317,19 @@ class FastTradingStrategy:
     def update_trade_status_sync(self, symbol: str, status: str, close_price: float, profit_loss: float):
         """Update trade status synchronously"""
         try:
-            # This would need to be implemented based on your database structure
-            pass
+            # Get trade_id from active position
+            if symbol in self.active_positions and 'trade_id' in self.active_positions[symbol]:
+                trade_id = self.active_positions[symbol]['trade_id']
+                if trade_id:
+                    self.db.update_trade_status(trade_id, status, close_price, profit_loss)
+                    return
+            
+            # Fallback: find the most recent open trade for this symbol
+            open_trades = self.db.get_open_trades()
+            for trade in open_trades:
+                if trade['symbol'] == symbol:
+                    self.db.update_trade_status(trade['id'], status, close_price, profit_loss)
+                    break
         except Exception as e:
             logger.error(f"Error updating trade status: {e}")
     

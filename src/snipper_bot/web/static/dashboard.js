@@ -108,6 +108,11 @@ class SnipperBotDashboard {
                 this.showNotification(`New trade: ${data.data.symbol}`, 'info');
                 this.loadTrades();
                 break;
+            case 'panic_sell':
+                this.showNotification(data.data.message, 'warning');
+                // Refresh dashboard data to show updated positions
+                this.loadInitialData();
+                break;
             case 'error':
                 this.showNotification(data.message || 'An error occurred', 'error');
                 break;
@@ -118,6 +123,7 @@ class SnipperBotDashboard {
         // Bot control buttons
         document.getElementById('startBtn').addEventListener('click', () => this.startBot());
         document.getElementById('stopBtn').addEventListener('click', () => this.stopBot());
+        document.getElementById('panicBtn').addEventListener('click', () => this.panicSell());
         document.getElementById('configBtn').addEventListener('click', () => this.showConfigModal());
         document.getElementById('saveConfigBtn').addEventListener('click', () => this.saveConfig());
         
@@ -439,6 +445,49 @@ class SnipperBotDashboard {
             this.showNotification(result.message, 'success');
         } catch (error) {
             this.showNotification(`Error stopping bot: ${error.message}`, 'error');
+        }
+    }
+    
+    async panicSell() {
+        // Show confirmation dialog for this critical action
+        const confirmed = confirm(
+            '⚠️ PANIC SELL CONFIRMATION ⚠️\n\n' +
+            'This will immediately sell ALL active positions at market price!\n\n' +
+            'This action cannot be undone.\n\n' +
+            'Are you absolutely sure you want to proceed?'
+        );
+        
+        if (!confirmed) {
+            return;
+        }
+        
+        try {
+            // Disable the button to prevent double-clicks
+            const panicBtn = document.getElementById('panicBtn');
+            const originalText = panicBtn.innerHTML;
+            panicBtn.disabled = true;
+            panicBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> SELLING...';
+            
+            const response = await fetch('/api/bot/panic-sell', { method: 'POST' });
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.detail || 'Failed to execute panic sell');
+            }
+            
+            const result = await response.json();
+            this.showNotification(result.message, 'warning');
+            
+            // Re-enable button after operation
+            panicBtn.disabled = false;
+            panicBtn.innerHTML = originalText;
+            
+        } catch (error) {
+            this.showNotification(`Error executing panic sell: ${error.message}`, 'error');
+            
+            // Re-enable button on error
+            const panicBtn = document.getElementById('panicBtn');
+            panicBtn.disabled = false;
+            panicBtn.innerHTML = '<i class="fas fa-exclamation-triangle"></i> PANIC SELL ALL';
         }
     }
     

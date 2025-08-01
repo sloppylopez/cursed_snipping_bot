@@ -331,6 +331,69 @@ class SnipperBotAPI:
                 logger.error(f"Error stopping bot: {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to stop bot: {str(e)}")
         
+        @self.app.post("/api/bot/panic-sell")
+        async def panic_sell() -> Dict[str, str]:
+            """Emergency sell all active positions immediately"""
+            try:
+                positions_closed = 0
+                
+                if self.bot and self.bot.strategy:
+                    # Get count of positions before closing
+                    active_positions = self.bot.strategy.get_active_positions()
+                    positions_count = len(active_positions)
+                    
+                    if positions_count > 0:
+                        logger.warning(f"🚨 PANIC SELL INITIATED - Closing {positions_count} positions")
+                        
+                        # Close all positions immediately
+                        await self.bot.strategy.close_all_positions()
+                        positions_closed = positions_count
+                        
+                        # Send emergency notification
+                        if self.bot.telegram:
+                            await self.bot.telegram.send_notification(
+                                "🚨 PANIC SELL EXECUTED",
+                                f"Emergency sell of {positions_closed} positions completed",
+                                "🔴"
+                            )
+                        
+                        message = f"🚨 PANIC SELL COMPLETED: {positions_closed} positions sold"
+                    else:
+                        message = "No active positions to sell"
+                        logger.info("Panic sell requested but no active positions found")
+                
+                else:
+                    message = "Bot not running - no positions to close"
+                    logger.warning("Panic sell requested but bot is not running")
+                
+                # Broadcast the panic sell event
+                await self.websocket_manager.broadcast({
+                    "type": "panic_sell",
+                    "data": {
+                        "message": message,
+                        "positions_closed": str(positions_closed)
+                    }
+                })
+                
+                return {"message": message, "positions_closed": str(positions_closed)}
+                
+            except Exception as e:
+                error_msg = f"Error executing panic sell: {str(e)}"
+                logger.error(error_msg)
+                
+                # Try to send error notification
+                try:
+                    if self.bot and self.bot.telegram:
+                        await self.bot.telegram.send_notification(
+                            "🚨 PANIC SELL ERROR",
+                            f"Failed to execute emergency sell: {str(e)}",
+                            "❌"
+                        )
+                except:
+                    pass  # Don't let notification errors prevent the response
+                
+                raise HTTPException(status_code=500, detail=error_msg)
+        
         @self.app.get("/api/listings")
         async def get_recent_listings(hours: int = 24) -> List[Dict]:
             """Get recent new listings"""
