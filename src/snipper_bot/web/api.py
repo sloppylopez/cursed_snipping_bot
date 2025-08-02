@@ -147,29 +147,9 @@ class SnipperBotAPI:
             """Main dashboard page"""
             return self.templates.TemplateResponse("dashboard.html", {"request": request})
         
-        @self.app.get("/test-counter", response_class=HTMLResponse)
-        async def test_counter():
-            """Test counter page - pure static HTML"""
-            static_path = Path(__file__).parent / "static"
-            test_file = static_path / "test_counter.html"
-            with open(test_file, 'r', encoding='utf-8') as f:
-                return HTMLResponse(content=f.read())
+
         
-        @self.app.get("/debug-timer", response_class=HTMLResponse)
-        async def debug_timer():
-            """Debug timer page - test all timer methods"""
-            static_path = Path(__file__).parent / "static"
-            debug_file = static_path / "debug_timer.html"
-            with open(debug_file, 'r', encoding='utf-8') as f:
-                return HTMLResponse(content=f.read())
-        
-        @self.app.get("/standalone", response_class=HTMLResponse)
-        async def standalone_dashboard():
-            """Standalone dashboard - pure HTML like your working counter"""
-            static_path = Path(__file__).parent / "static"
-            standalone_file = static_path / "standalone_dashboard.html"
-            with open(standalone_file, 'r', encoding='utf-8') as f:
-                return HTMLResponse(content=f.read())
+
         
 
         
@@ -421,8 +401,8 @@ class SnipperBotAPI:
                 raise HTTPException(status_code=500, detail=error_msg)
         
         @self.app.get("/api/listings")
-        async def get_recent_listings(hours: int = 24) -> List[Dict]:
-            """Get recent new listings"""
+        async def get_recent_listings(hours: int = 168) -> List[Dict]:
+            """Get recent new listings (default: 7 days)"""
             if not self.db:
                 raise HTTPException(status_code=503, detail="Database not initialized")
             

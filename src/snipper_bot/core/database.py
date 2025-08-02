@@ -79,6 +79,28 @@ class TradeDatabase:
             logger.error(f"Error adding new listing: {e}")
             return None
     
+    def add_new_listing_with_time(self, symbol: str, base_asset: str, quote_asset: str, 
+                                 initial_price: float = None, volume_24h: float = None, 
+                                 market_cap: float = None, listing_time: datetime = None) -> int:
+        """Add a new listing to the database with custom timestamp"""
+        if listing_time is None:
+            listing_time = datetime.now()
+            
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT OR REPLACE INTO new_listings 
+                    (symbol, base_asset, quote_asset, listing_time, initial_price, volume_24h, market_cap)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                ''', (symbol, base_asset, quote_asset, listing_time, 
+                     initial_price, volume_24h, market_cap))
+                conn.commit()
+                return cursor.lastrowid
+        except Exception as e:
+            logger.error(f"Error adding new listing: {e}")
+            return None
+    
     def record_trade(self, symbol: str, side: str, quantity: float, price: float, 
                     total_cost: float, listing_id: int = None) -> int:
         """Record a new trade"""

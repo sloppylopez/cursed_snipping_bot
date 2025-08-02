@@ -132,20 +132,17 @@ class SnipperBotDashboard {
             }, this.reconnectInterval);
         } else {
             console.error('Max reconnection attempts reached');
-            this.updateConnectionStatus(false, 'Connection failed');
+            this.updateConnectionStatus(false);
         }
     }
 
     updateConnectionStatus(connected, message = null) {
         const statusElement = document.getElementById('connectionStatus');
-        const textElement = document.getElementById('connectionText');
 
         if (connected) {
             statusElement.className = 'connection-status connected';
-            textElement.textContent = 'Connected';
         } else {
             statusElement.className = 'connection-status disconnected';
-            textElement.textContent = message || 'Disconnected';
         }
     }
 

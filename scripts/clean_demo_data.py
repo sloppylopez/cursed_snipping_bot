@@ -84,7 +84,7 @@ def main():
     print()
     print("💡 You can now:")
     print("  • Run the bot normally without demo data interference")
-    print("  • Use python demo_web.py to add fresh demo data if needed")
+    print("  • Use python scripts/add_demo_data_to_db.py to add demo data if needed")
     print("  • Start trading with a clean database")
 
 
