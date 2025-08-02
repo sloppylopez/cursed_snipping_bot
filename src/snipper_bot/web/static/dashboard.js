@@ -455,12 +455,12 @@ class SnipperBotDashboard {
         container.innerHTML = listings.map(listing => `
             <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary">
                 <div>
-                    <strong>${listing.symbol}</strong>
-                    <small class="text-secondary d-block">${this.formatDateTime(listing.listing_time)}</small>
+                    <strong class="text-white">${listing.symbol}</strong>
+                    <small class="text-light d-block">${this.formatDateTime(listing.listing_time)}</small>
                 </div>
                 <div class="text-end">
-                    <div>$${listing.initial_price ? listing.initial_price.toFixed(6) : 'N/A'}</div>
-                    <small class="text-secondary">${listing.status}</small>
+                    <div class="text-white">$${listing.initial_price ? listing.initial_price.toFixed(6) : 'N/A'}</div>
+                    <small class="text-success">${listing.status}</small>
                 </div>
             </div>
         `).join('');

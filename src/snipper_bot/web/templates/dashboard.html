@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Snipper Bot Dashboard</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"/>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet"/>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         body {
@@ -30,19 +30,55 @@
             border-bottom: 1px solid #718096;
         }
         
+        .card-header h5 {
+            color: #ffffff !important;
+            font-weight: 600;
+        }
+        
+        .card-header i {
+            color: #63b3ed !important;
+        }
+        
         .btn-success {
             background: linear-gradient(135deg, #38a169 0%, #48bb78 100%);
             border: none;
+            font-weight: bold;
+            box-shadow: 0 0 10px rgba(72, 187, 120, 0.3);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-success:hover {
+            background: linear-gradient(135deg, #48bb78 0%, #68d391 100%);
+            box-shadow: 0 0 15px rgba(72, 187, 120, 0.5);
+            transform: scale(1.05);
         }
         
         .btn-danger {
             background: linear-gradient(135deg, #e53e3e 0%, #f56565 100%);
             border: none;
+            font-weight: bold;
+            box-shadow: 0 0 10px rgba(245, 101, 101, 0.3);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-danger:hover {
+            background: linear-gradient(135deg, #f56565 0%, #fc8181 100%);
+            box-shadow: 0 0 15px rgba(245, 101, 101, 0.5);
+            transform: scale(1.05);
         }
         
         .btn-primary {
             background: linear-gradient(135deg, #3182ce 0%, #4299e1 100%);
             border: none;
+            font-weight: bold;
+            box-shadow: 0 0 10px rgba(66, 153, 225, 0.3);
+            transition: all 0.3s ease;
+        }
+        
+        .btn-primary:hover {
+            background: linear-gradient(135deg, #4299e1 0%, #63b3ed 100%);
+            box-shadow: 0 0 15px rgba(66, 153, 225, 0.5);
+            transform: scale(1.05);
         }
         
         .btn-warning {
@@ -89,15 +125,21 @@
         }
         
         .metric-label {
-            color: #e2e8f0;
+            color: #ffffff !important;
             text-transform: uppercase;
             font-size: 0.875rem;
             letter-spacing: 0.05em;
+            font-weight: 500;
         }
         
         .table-dark {
             background-color: #1a202c;
             color: #ffffff !important;
+        }
+        
+        .table th {
+            white-space: nowrap;
+            font-size: 0.875rem;
         }
         
         .table-dark td, .table-dark th {
@@ -139,13 +181,13 @@
         }
         
         .connection-status {
-            position: fixed;
-            top: 10px;
-            right: 10px;
-            z-index: 1000;
-            padding: 0.5rem 1rem;
+            /* No fixed positioning anymore; inline inside navbar */
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0.25rem 0.75rem;
             border-radius: 0.5rem;
-            font-size: 0.875rem;
+            font-size: 0.75rem;
         }
         
         .connected {
@@ -160,20 +202,21 @@
     </style>
 </head>
 <body>
-    <!-- Connection Status -->
-    <div id="connectionStatus" class="connection-status disconnected">
-        <i class="fas fa-wifi"></i> <span id="connectionText">Connecting...</span>
-    </div>
-
     <!-- Navigation -->
     <nav class="navbar navbar-dark">
         <div class="container-fluid">
             <span class="navbar-brand mb-0 h1">
                 <i class="fas fa-robot"></i> Snipper Bot Dashboard
             </span>
-            <div class="d-flex">
-                <span id="botStatus" class="status-indicator status-stopped"></span>
-                <span id="statusText">Stopped</span>
+            <div class="d-flex align-items-center gap-4">
+                <div class="d-flex align-items-center">
+                    <span id="botStatus" class="status-indicator status-stopped"></span>
+                    <span id="statusText" class="me-3">Stopped</span>
+                </div>
+                <!-- Connection Status (inline, moved from floating) -->
+                <div id="connectionStatus" class="connection-status disconnected">
+                    <i class="fas fa-wifi me-1"></i> <span id="connectionText">Connecting...</span>
+                </div>
             </div>
         </div>
     </nav>
@@ -262,8 +305,8 @@
                                         <th>Current Price</th>
                                         <th>Quantity</th>
                                         <th>P&L %</th>
-                                        <th>P&L USDC</th>
-                                        <th>Entry Time</th>
+                                        <th>P&L ($)</th>
+                                        <th>Time</th>
                                     </tr>
                                 </thead>
                                 <tbody id="positionsTableBody">
@@ -359,18 +402,18 @@
                                 <div class="mb-3">
                                     <label class="form-label">Allocation Percentage</label>
                                     <div class="input-group">
-                                        <input type="number" class="form-control" id="allocationPercentage" step="0.1" min="1" max="100">
+                                        <input type="number" class="form-control" id="allocationPercentage" step="0.1" min="1" max="100"/>
                                         <span class="input-group-text">%</span>
                                     </div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Max Trades Per Day</label>
-                                    <input type="number" class="form-control" id="maxTradesPerDay" min="1" max="100">
+                                    <input type="number" class="form-control" id="maxTradesPerDay" min="1" max="100"/>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Profit Take Percentage</label>
                                     <div class="input-group">
-                                        <input type="number" class="form-control" id="profitTakePercentage" step="0.1" min="1">
+                                        <input type="number" class="form-control" id="profitTakePercentage" step="0.1" min="1"/>
                                         <span class="input-group-text">%</span>
                                     </div>
                                 </div>
@@ -379,21 +422,21 @@
                                 <div class="mb-3">
                                     <label class="form-label">Stop Loss Percentage</label>
                                     <div class="input-group">
-                                        <input type="number" class="form-control" id="stopLossPercentage" step="0.1" min="1">
+                                        <input type="number" class="form-control" id="stopLossPercentage" step="0.1" min="1"/>
                                         <span class="input-group-text">%</span>
                                     </div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Trailing Stop Percentage</label>
                                     <div class="input-group">
-                                        <input type="number" class="form-control" id="trailingStopPercentage" step="0.1" min="1">
+                                        <input type="number" class="form-control" id="trailingStopPercentage" step="0.1" min="1"/>
                                         <span class="input-group-text">%</span>
                                     </div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Scan Interval</label>
                                     <div class="input-group">
-                                        <input type="number" class="form-control" id="scanIntervalSeconds" min="1" max="60">
+                                        <input type="number" class="form-control" id="scanIntervalSeconds" min="1" max="60"/>
                                         <span class="input-group-text">sec</span>
                                     </div>
                                 </div>
@@ -402,7 +445,7 @@
                         <div class="row">
                             <div class="col-12">
                                 <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="minimalLogging">
+                                    <input class="form-check-input" type="checkbox" id="minimalLogging"/>
                                     <label class="form-check-label" for="minimalLogging">
                                         Minimal Logging (for speed)
                                     </label>
