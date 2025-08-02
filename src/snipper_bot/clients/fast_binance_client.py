@@ -42,6 +42,9 @@ class FastBinanceClient:
         self.session = aiohttp.ClientSession()
         self.running = True
         
+        # Synchronize time with Binance server
+        await self.sync_time()
+        
         if self.config.WEBSOCKET_ENABLED:
             await self.start_websocket()
         
@@ -164,6 +167,32 @@ class FastBinanceClient:
         self.last_api_call = time.time()
         self.api_calls_this_minute += 1
     
+    async def sync_time(self):
+        """Synchronize local time with Binance server time"""
+        try:
+            # Get server time from Binance
+            server_time = self.client.get_server_time()
+            server_timestamp = server_time['serverTime'] / 1000.0  # Convert to seconds
+            
+            # Get local time
+            local_timestamp = time.time()
+            
+            # Calculate time difference
+            time_diff = local_timestamp - server_timestamp
+            
+            # Log the time difference
+            if abs(time_diff) > 1.0:  # If difference is more than 1 second
+                logger.warning(f"⚠️  Time difference with Binance server: {time_diff:.2f} seconds")
+                logger.warning(f"   Local time: {local_timestamp}")
+                logger.warning(f"   Server time: {server_timestamp}")
+                logger.warning(f"   Consider syncing your system clock")
+            else:
+                logger.info(f"✅ Time synchronized with Binance server (diff: {time_diff:.2f}s)")
+                
+        except Exception as e:
+            logger.error(f"Failed to sync time with Binance server: {e}")
+            logger.warning("⚠️  Timestamp errors may occur - check your system clock")
+    
     async def get_exchange_info(self) -> Dict:
         """Get current exchange information with rate limiting"""
         await self.rate_limit_check()
@@ -184,7 +213,7 @@ class FastBinanceClient:
             logger.error(f"Error getting price for {symbol}: {e}")
             return None
     
-    async def get_balance(self, asset: str) -> float:
+    async def get_balance(self, asset: str) -> Optional[float]:
         """Get balance for a specific asset"""
         await self.rate_limit_check()
         try:
@@ -193,9 +222,12 @@ class FastBinanceClient:
                 if balance['asset'] == asset:
                     return float(balance['free'])
             return 0.0
+        except BinanceAPIException as e:
+            logger.error(f"API error getting balance for {asset}: {e}")
+            return None
         except Exception as e:
             logger.error(f"Error getting balance for {asset}: {e}")
-            return 0.0
+            return None
     
     async def place_market_order(self, symbol: str, side: str, quantity: float) -> Optional[Dict]:
         """Place a market order with minimal logging for speed"""

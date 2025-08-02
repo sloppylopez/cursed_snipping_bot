@@ -1,5 +1,6 @@
 import asyncio
 import time
+import functools
 from typing import Dict, List, Optional
 from loguru import logger
 from ..core.database import TradeDatabase
@@ -16,6 +17,36 @@ class FastTradingStrategy:
         # Smart profit taking tracking
         self.position_peaks = {}  # Track highest price for each position
         self.partial_sales = {}   # Track partial sales for each position
+    
+    def _handle_trade_error(self, operation: str, symbol: str = "", error: Exception = None):
+        """Global error handler for all trade operations"""
+        error_msg = f"Error during {operation}"
+        if symbol:
+            error_msg += f" for {symbol}"
+        if error:
+            error_msg += f": {str(error)}"
+        
+        logger.error(f"❌ {error_msg}")
+        
+        # Send Telegram notification for any trade error
+        if self.bot:
+            try:
+                asyncio.create_task(self.bot.notify_error(error_msg, f"Trade operation failed - {operation}"))
+            except Exception as notify_error:
+                logger.error(f"Failed to send error notification: {notify_error}")
+    
+    def _async_error_handler(self, operation: str, symbol: str = ""):
+        """Decorator to handle errors in async methods"""
+        def decorator(func):
+            @functools.wraps(func)
+            async def wrapper(*args, **kwargs):
+                try:
+                    return await func(*args, **kwargs)
+                except Exception as e:
+                    self._handle_trade_error(operation, symbol, e)
+                    return None
+            return wrapper
+        return decorator
         
     async def evaluate_new_listing(self, symbol: str, listing_data: Dict) -> bool:
         """Fast evaluation of new listing with minimal checks"""
@@ -33,7 +64,10 @@ class FastTradingStrategy:
             
             # Check USDC balance
             usdc_balance = await self.client.get_balance(self.config.TRADING_PAIR)
-            if usdc_balance < self.config.MIN_POSITION_SIZE_USDC:
+            if usdc_balance is None or usdc_balance < 0:
+                self._handle_trade_error("balance retrieval", symbol, Exception("Could not get USDC balance"))
+                return False
+            elif usdc_balance < self.config.MIN_POSITION_SIZE_USDC:
                 if not self.config.MINIMAL_LOGGING:
                     logger.warning(f"Insufficient USDC balance: ${usdc_balance:.2f}")
                 return False
@@ -52,13 +86,17 @@ class FastTradingStrategy:
             return True
             
         except Exception as e:
-            logger.error(f"Error evaluating new listing: {e}")
+            self._handle_trade_error("evaluating new listing", symbol, e)
             return False
     
     async def calculate_position_size(self, symbol: str, current_price: float) -> float:
         """Calculate position size with minimal overhead"""
         try:
             usdc_balance = await self.client.get_balance(self.config.TRADING_PAIR)
+            
+            if usdc_balance is None or usdc_balance < 0:
+                self._handle_trade_error("balance retrieval for position size", symbol, Exception("Could not get USDC balance"))
+                return 0.0
             
             # Calculate allocation amount
             allocation_amount = usdc_balance * (self.config.ALLOCATION_PERCENTAGE / 100)
@@ -73,7 +111,7 @@ class FastTradingStrategy:
             return quantity
             
         except Exception as e:
-            logger.error(f"Error calculating position size: {e}")
+            self._handle_trade_error("calculating position size", symbol, e)
             return 0.0
     
     async def execute_buy_order(self, symbol: str, listing_data: Dict) -> Optional[Dict]:
@@ -92,22 +130,13 @@ class FastTradingStrategy:
                 logger.debug(f"🔍 Binance price result for {symbol}: {current_price}")
             
             if not current_price:
-                logger.error(f"❌ Could not get price for {symbol}")
-                # Send Telegram notification for price retrieval failure
-                if self.bot:
-                    logger.debug(f"🔍 Sending error notification for {symbol}")
-                    await self.bot.notify_error(f"Could not get price for {symbol}", "Price retrieval failed - symbol may not exist on exchange")
-                else:
-                    logger.debug(f"🔍 Bot reference is None, cannot send error notification for {symbol}")
+                self._handle_trade_error("price retrieval", symbol, Exception("Could not get price - symbol may not exist on exchange"))
                 return None
             
             # Calculate quantity based on position size
             quantity = await self.calculate_position_size(symbol, current_price)
             if quantity <= 0:
-                logger.error(f"❌ Invalid position size calculated for {symbol}")
-                # Send Telegram notification for invalid position size
-                if self.bot:
-                    await self.bot.notify_error(f"Invalid position size for {symbol}", "Position size calculation failed - insufficient balance or invalid price")
+                self._handle_trade_error("position size calculation", symbol, Exception("Invalid position size - insufficient balance or invalid price"))
                 return None
             
             # Check for consent if required
@@ -184,17 +213,11 @@ class FastTradingStrategy:
                 
                 return order
             else:
-                logger.error(f"❌ Failed to place order for {symbol}")
-                # Send Telegram notification for failed buy order
-                if self.bot:
-                    await self.bot.notify_error(f"Failed to place BUY order for {symbol}", "Order placement failed - symbol may not exist or insufficient balance")
+                self._handle_trade_error("placing BUY order", symbol, Exception("Order placement failed - symbol may not exist or insufficient balance"))
                 return None
                 
         except Exception as e:
-            logger.error(f"❌ Error executing buy order for {symbol}: {e}")
-            # Send Telegram notification for buy order exception
-            if self.bot:
-                await self.bot.notify_error(f"Error executing BUY order for {symbol}", f"Exception: {str(e)}")
+            self._handle_trade_error("executing BUY order", symbol, e)
             return None
     
     def record_trade_sync(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict) -> int:
@@ -244,9 +267,7 @@ class FastTradingStrategy:
             
             current_price = await self.client.get_symbol_price(symbol)
             if not current_price:
-                # Send Telegram notification for price retrieval failure in monitoring
-                if self.bot:
-                    await self.bot.notify_error(f"Could not get price for {symbol} during monitoring", "Price monitoring failed - position may need manual attention")
+                self._handle_trade_error("price monitoring", symbol, Exception("Could not get price during monitoring - position may need manual attention"))
                 return
             
             entry_price = position['entry_price']
@@ -287,9 +308,7 @@ class FastTradingStrategy:
             logger.error(f"  Peak data: {self.position_peaks.get(symbol, 'Not found')}")
             logger.error(f"  Current price: {current_price if 'current_price' in locals() else 'Not available'}")
             
-            # Send Telegram notification for monitoring exception
-            if self.bot:
-                await self.bot.notify_error(f"Error monitoring position {symbol}", f"Monitoring exception: {str(e)}")
+            self._handle_trade_error("monitoring position", symbol, e)
     
     async def execute_smart_profit_taking(self, symbol: str, current_price: float, price_change_pct: float, peak_change_pct: float):
         """Execute smart profit taking strategy"""
@@ -386,10 +405,7 @@ class FastTradingStrategy:
             # Execute market sell order
             order = await self.client.place_market_order(symbol, 'SELL', quantity)
             if not order:
-                logger.error(f"Failed to place sell order for {symbol}")
-                # Send Telegram notification for failed sell order
-                if self.bot:
-                    await self.bot.notify_error(f"Failed to place SELL order for {symbol}", "Sell order placement failed - insufficient quantity or symbol not found")
+                self._handle_trade_error("placing SELL order", symbol, Exception("Sell order placement failed - insufficient quantity or symbol not found"))
                 return
             
             # Calculate P&L
@@ -424,10 +440,7 @@ class FastTradingStrategy:
                     logger.info(f"🔧 MANUAL CLOSE: {symbol} {profit_loss_pct:.2f}% (${profit_loss:.2f})")
             
         except Exception as e:
-            logger.error(f"Error executing sell order: {e}")
-            # Send Telegram notification for sell order exception
-            if self.bot:
-                await self.bot.notify_error(f"Error executing SELL order for {symbol}", f"Exception: {str(e)}")
+            self._handle_trade_error("executing SELL order", symbol, e)
     
     def update_trade_status_sync(self, symbol: str, status: str, close_price: float, profit_loss: float):
         """Update trade status synchronously"""
