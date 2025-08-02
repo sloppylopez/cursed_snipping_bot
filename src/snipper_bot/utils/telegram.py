@@ -6,6 +6,7 @@ This module provides functionality to send notifications via Telegram.
 
 import asyncio
 import aiohttp
+import time
 from typing import Optional, Dict, Any
 from loguru import logger
 
@@ -49,29 +50,52 @@ class ConsentManager:
         self.pending_consents[consent_id] = consent_event
         
         try:
-            # Wait for response with timeout
-            await asyncio.wait_for(consent_event.wait(), timeout=timeout_seconds)
+            # Active polling for response with timeout
+            start_time = time.time()
+            logger.info(f"📱 Starting active polling for consent {consent_id} (timeout: {timeout_seconds}s)")
             
-            # Get result
-            result = self.consent_results.get(consent_id, {'approved': False, 'reason': 'No response'})
-            approved = result['approved']
-            reason = result.get('reason', '')
+            while time.time() - start_time < timeout_seconds:
+                # Check if consent event was set
+                if consent_event.is_set():
+                    logger.info(f"📱 Consent event was set for {consent_id}")
+                    break
+                
+                # Actively poll for Telegram updates
+                try:
+                    updates = await self.telegram.get_updates(timeout=1)
+                    if updates:
+                        logger.info(f"📱 Received {len(updates)} updates during consent polling")
+                        for update in updates:
+                            await self.telegram.handle_incoming_message(update)
+                except Exception as e:
+                    # Ignore polling errors during consent wait
+                    logger.debug(f"📱 Polling error during consent wait: {e}")
+                
+                # Small delay to avoid excessive polling
+                await asyncio.sleep(0.5)
             
-            # Send response notification
-            logger.info(f"📱 About to send consent response notification for {action} {symbol}")
-            await self.telegram.send_consent_response(consent_id, approved, reason)
-            
-            if approved:
-                logger.info(f"📱 Consent APPROVED for {action} {symbol}")
+            # Check if we got a response
+            if consent_event.is_set():
+                # Get result
+                result = self.consent_results.get(consent_id, {'approved': False, 'reason': 'No response'})
+                approved = result['approved']
+                reason = result.get('reason', '')
+                
+                # Send response notification
+                logger.info(f"📱 About to send consent response notification for {action} {symbol}")
+                await self.telegram.send_consent_response(consent_id, approved, reason)
+                
+                if approved:
+                    logger.info(f"📱 Consent APPROVED for {action} {symbol}")
+                else:
+                    logger.info(f"📱 Consent REJECTED for {action} {symbol}: {reason}")
+                
+                return approved
             else:
-                logger.info(f"📱 Consent REJECTED for {action} {symbol}: {reason}")
-            
-            return approved
-            
-        except asyncio.TimeoutError:
-            logger.warning(f"📱 Consent request TIMEOUT for {action} {symbol}")
-            await self.telegram.send_consent_response(consent_id, False, "Timeout")
-            return False
+                # Timeout occurred
+                logger.warning(f"📱 Consent request TIMEOUT for {action} {symbol}")
+                await self.telegram.send_consent_response(consent_id, False, "Timeout")
+                return False
         finally:
             # Cleanup
             if consent_id in self.pending_consents:
@@ -89,11 +113,15 @@ class ConsentManager:
             approved: Whether consent was approved
             reason: Reason for rejection (if applicable)
         """
+        logger.info(f"📱 ConsentManager.handle_consent_response called: {consent_id} (approved={approved}, reason='{reason}')")
+        
         if consent_id in self.pending_consents:
+            logger.info(f"📱 Setting consent result for {consent_id}: approved={approved}")
             self.consent_results[consent_id] = {
                 'approved': approved,
                 'reason': reason
             }
+            logger.info(f"📱 Triggering consent event for {consent_id}")
             self.pending_consents[consent_id].set()
         else:
             logger.warning(f"📱 Received response for unknown consent ID: {consent_id}")

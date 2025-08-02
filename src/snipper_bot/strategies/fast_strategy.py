@@ -38,12 +38,16 @@ class FastTradingStrategy:
                     logger.warning(f"Insufficient USDC balance: ${usdc_balance:.2f}")
                 return False
             
-            # Fast volume check (skip if minimal logging)
-            if not self.config.MINIMAL_LOGGING:
-                volume_24h = listing_data.get('volume_24h', 0)
-                if volume_24h < self.config.MIN_VOLUME_24H:
-                    logger.info(f"Volume too low: ${volume_24h:.0f} < ${self.config.MIN_VOLUME_24H}")
-                    return False
+            # Volume check - always skip for simulated listings
+            volume_24h = listing_data.get('volume_24h', 0)
+            is_simulated = listing_data.get('simulated', False)
+            
+            # Skip volume check for simulated listings (they have 0 volume by design)
+            if is_simulated:
+                logger.info(f"🎭 Skipping volume check for simulated listing: {symbol}")
+            elif not self.config.MINIMAL_LOGGING and volume_24h < self.config.MIN_VOLUME_24H:
+                logger.info(f"Volume too low: ${volume_24h:.0f} < ${self.config.MIN_VOLUME_24H}")
+                return False
             
             return True
             
@@ -88,8 +92,10 @@ class FastTradingStrategy:
                 return None
             
             # Calculate quantity based on position size
-            position_size_usdc = self.config.POSITION_SIZE_USDC
-            quantity = position_size_usdc / current_price
+            quantity = await self.calculate_position_size(symbol, current_price)
+            if quantity <= 0:
+                logger.error(f"❌ Invalid position size calculated for {symbol}")
+                return None
             
             # Check for consent if required
             if self.config.REQUIRE_BUY_CONSENT and self.bot and self.bot.consent_manager:
@@ -111,6 +117,7 @@ class FastTradingStrategy:
             
             # For simulated listings, don't actually place orders
             if is_simulated:
+                position_size_usdc = quantity * current_price
                 logger.info(f"🎭 SIMULATED ORDER: Would place BUY {quantity:.6f} {symbol} @ ${current_price:.4f}")
                 logger.info(f"   💰 Total: ${position_size_usdc:.2f} USDC")
                 logger.info(f"   ⚠️  This is a TEST - no actual order placed")
@@ -307,7 +314,7 @@ class FastTradingStrategy:
             logger.error(f"  Price change: {price_change_pct:.2f}%")
             logger.error(f"  Peak change: {peak_change_pct:.2f}%")
     
-    async def execute_sell_order(self, symbol: str, reason: str, current_price: float):
+    async def execute_sell_order(self, symbol: str, reason: str, current_price: float, skip_consent: bool = False):
         """Execute sell order with minimal logging"""
         try:
             if symbol not in self.active_positions:
@@ -316,8 +323,8 @@ class FastTradingStrategy:
             position = self.active_positions[symbol]
             quantity = position['quantity']
             
-            # Check for consent if required
-            if self.config.REQUIRE_SELL_CONSENT and self.bot and self.bot.consent_manager:
+            # Check for consent if required (skip for shutdown)
+            if not skip_consent and self.config.REQUIRE_SELL_CONSENT and self.bot and self.bot.consent_manager:
                 logger.info(f"🔄 Requesting consent for SELL {symbol}")
                 approved = await self.bot.consent_manager.request_consent(
                     action="SELL",
@@ -333,6 +340,8 @@ class FastTradingStrategy:
                     return
                 else:
                     logger.info(f"✅ Consent APPROVED for SELL {symbol}")
+            elif skip_consent:
+                logger.info(f"🔄 Skipping consent for SELL {symbol} (shutdown mode)")
             
             # Execute market sell order
             order = await self.client.place_market_order(symbol, 'SELL', quantity)
@@ -483,6 +492,7 @@ class FastTradingStrategy:
             for symbol in symbols:
                 current_price = await self.client.get_symbol_price(symbol)
                 if current_price:
-                    await self.execute_sell_order(symbol, 'MANUAL_CLOSE', current_price)
+                    # Skip consent for shutdown - force close positions
+                    await self.execute_sell_order(symbol, 'SHUTDOWN_CLOSE', current_price, skip_consent=True)
         except Exception as e:
             logger.error(f"Error closing all positions: {e}") 
