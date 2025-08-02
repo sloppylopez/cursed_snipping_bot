@@ -308,18 +308,28 @@ class FastBinanceClient:
         volume = random.uniform(10000, 1000000)
         
         # Create simulated listing
+        # Occasionally simulate a failed trade (no initial price) to test error handling
+        # But keep most listings with normal prices for consent testing
+        # Only TESTUSDC and DEMOUSDC can fail (for testing error notifications)
+        simulate_failure = random.choice([True, False, False, False]) if symbol in ['TESTUSDC', 'DEMOUSDC'] else False  # 25% chance of failure for test symbols
+        
         simulated_listing = {
             'symbol': symbol,
             'base_asset': symbol.replace('USDC', ''),
             'quote_asset': 'USDC',
-            'initial_price': base_price,
+            'initial_price': base_price if not simulate_failure else 0,  # 0 price to trigger price lookup
             'volume': volume,
             'status': 'active',
-            'simulated': True  # Flag to indicate this is simulated
+            'simulated': True,  # Flag to indicate this is simulated
+            'simulate_failure': simulate_failure  # Flag to simulate trade failure
         }
         
-        logger.info(f"🎭 SIMULATED NEW LISTING: {symbol} at ${base_price:.4f}")
-        logger.info(f"   📊 This is a TEST listing for consent mechanism testing")
+        if simulate_failure:
+            logger.info(f"🎭 SIMULATED FAILED LISTING: {symbol} (no price - will trigger error)")
+            logger.info(f"   📊 This is a TEST to simulate trade failure and error notifications")
+        else:
+            logger.info(f"🎭 SIMULATED NEW LISTING: {symbol} at ${base_price:.4f}")
+            logger.info(f"   📊 This is a TEST listing for consent mechanism testing")
         logger.info(f"   ⏰ Next simulation in {self.config.SIMULATION_INTERVAL_SECONDS} seconds")
         
         return [simulated_listing]

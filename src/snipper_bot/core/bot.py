@@ -316,8 +316,17 @@ class FastTradingBot:
             if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
                 await self.telegram.send_notification("Bot Shutdown", "🛑 Snipper Bot is shutting down...", "🔴")
             
-            # Close all positions
-            await self.strategy.close_all_positions()
+            # Check if we should force close positions on shutdown
+            if self.config.FORCE_CLOSE_ON_SHUTDOWN:
+                logger.warning("⚠️ FORCE_CLOSE_ON_SHUTDOWN enabled - closing all positions")
+                await self.strategy.close_all_positions()
+            else:
+                logger.info("✅ Keeping positions open on shutdown (FORCE_CLOSE_ON_SHUTDOWN=false)")
+                # Just log current positions without closing them
+                active_positions = self.strategy.get_active_positions()
+                if active_positions:
+                    logger.info(f"📋 Active positions remaining: {list(active_positions.keys())}")
+                    logger.info("💡 Use --force-close-on-shutdown to close positions on shutdown")
             
             # Stop client
             await self.client.stop()
@@ -359,6 +368,9 @@ def parse_arguments():
     # Database
     parser.add_argument('--db-file', default='trades.db', help='Database file path (default: trades.db)')
     
+    # Shutdown behavior
+    parser.add_argument('--force-close-on-shutdown', action='store_true', help='Force close all positions when shutting down (default: false)')
+    
     return parser.parse_args()
 
 def create_config_from_args(args):
@@ -399,6 +411,9 @@ def create_config_from_args(args):
     
     # Database
     config.DATABASE_FILE = args.db_file
+    
+    # Shutdown behavior
+    config.FORCE_CLOSE_ON_SHUTDOWN = args.force_close_on_shutdown
     
     return config
 

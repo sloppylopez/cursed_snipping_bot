@@ -239,6 +239,9 @@ python main.py --live --profit-take 200 --trailing-stop 25
 --require-buy-consent  # Require consent before buy trades
 --require-sell-consent # Require consent before sell trades
 --consent-timeout 60   # Consent timeout in seconds
+
+# Shutdown behavior
+--force-close-on-shutdown  # Force close all positions on shutdown (default: false)
 ```
 
 ### Environment Variables
@@ -257,6 +260,7 @@ python main.py --live --profit-take 200 --trailing-stop 25
 | `SIMULATE_NEW_LISTINGS` | `false` | Simulate new listings for testing (testnet only) |
 | `SIMULATION_INTERVAL_SECONDS` | `30` | Interval in seconds between simulated listings |
 | `SIMULATION_SYMBOLS` | `TESTUSDC,DEMOUSDC,FAKEUSDC` | Comma-separated list of symbols to simulate |
+| `FORCE_CLOSE_ON_SHUTDOWN` | `false` | Force close all positions when shutting down |
 
 ## 📊 Usage Examples
 

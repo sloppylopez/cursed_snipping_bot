@@ -110,8 +110,11 @@ class OptimizedConfig:
         # Simulation Configuration (for testing consent mechanism)
         self.SIMULATE_NEW_LISTINGS = os.getenv('SIMULATE_NEW_LISTINGS', 'false').lower() == 'true'
         self.SIMULATION_INTERVAL_SECONDS = int(os.getenv('SIMULATION_INTERVAL_SECONDS', '60'))  # 60 seconds between simulations
-        self.SIMULATION_SYMBOLS = os.getenv('SIMULATION_SYMBOLS', 'TESTUSDC,DEMOUSDC,FAKEUSDC').split(',')
+        self.SIMULATION_SYMBOLS = os.getenv('SIMULATION_SYMBOLS', 'TESTUSDC,DEMOUSDC,FAKEUSDC,MOONUSDC,ROCKETUSDC,DOGEUSDC,SHIBUSDC').split(',')
         self.SIMULATION_ENABLED = self.SIMULATE_NEW_LISTINGS and self.BINANCE_TESTNET
+        
+        # Shutdown Configuration
+        self.FORCE_CLOSE_ON_SHUTDOWN = os.getenv('FORCE_CLOSE_ON_SHUTDOWN', 'false').lower() == 'true'  # Default: don't force close
     
     def expand_env_vars(self, value):
         """Expand environment variable references in a string"""

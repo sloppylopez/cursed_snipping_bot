@@ -84,17 +84,30 @@ class FastTradingStrategy:
             
             # Get current price
             current_price = listing_data.get('initial_price', 0)
+            logger.debug(f"🔍 Getting price for {symbol}: initial_price={current_price}")
+            
             if not current_price:
+                logger.debug(f"🔍 No initial price, trying to get from Binance for {symbol}")
                 current_price = await self.client.get_symbol_price(symbol)
+                logger.debug(f"🔍 Binance price result for {symbol}: {current_price}")
             
             if not current_price:
                 logger.error(f"❌ Could not get price for {symbol}")
+                # Send Telegram notification for price retrieval failure
+                if self.bot:
+                    logger.debug(f"🔍 Sending error notification for {symbol}")
+                    await self.bot.notify_error(f"Could not get price for {symbol}", "Price retrieval failed - symbol may not exist on exchange")
+                else:
+                    logger.debug(f"🔍 Bot reference is None, cannot send error notification for {symbol}")
                 return None
             
             # Calculate quantity based on position size
             quantity = await self.calculate_position_size(symbol, current_price)
             if quantity <= 0:
                 logger.error(f"❌ Invalid position size calculated for {symbol}")
+                # Send Telegram notification for invalid position size
+                if self.bot:
+                    await self.bot.notify_error(f"Invalid position size for {symbol}", "Position size calculation failed - insufficient balance or invalid price")
                 return None
             
             # Check for consent if required
@@ -133,6 +146,10 @@ class FastTradingStrategy:
                     'simulated': True
                 }
                 
+                # Send Telegram notification for simulated buy (when consent not required)
+                if self.bot and not self.config.REQUIRE_BUY_CONSENT:
+                    await self.bot.notify_trade(symbol, "BUY", current_price, quantity, "New Listing (SIMULATION)")
+                
                 # Add to active positions for monitoring
                 self.active_positions[symbol] = {
                     'symbol': symbol,
@@ -152,6 +169,10 @@ class FastTradingStrategy:
             if order:
                 logger.info(f"✅ Order placed successfully: {order.get('orderId', 'N/A')}")
                 
+                # Send Telegram notification for successful buy (when consent not required)
+                if self.bot and not self.config.REQUIRE_BUY_CONSENT:
+                    await self.bot.notify_trade(symbol, "BUY", current_price, quantity, "New Listing")
+                
                 # Add to active positions
                 self.active_positions[symbol] = {
                     'symbol': symbol,
@@ -164,10 +185,16 @@ class FastTradingStrategy:
                 return order
             else:
                 logger.error(f"❌ Failed to place order for {symbol}")
+                # Send Telegram notification for failed buy order
+                if self.bot:
+                    await self.bot.notify_error(f"Failed to place BUY order for {symbol}", "Order placement failed - symbol may not exist or insufficient balance")
                 return None
                 
         except Exception as e:
             logger.error(f"❌ Error executing buy order for {symbol}: {e}")
+            # Send Telegram notification for buy order exception
+            if self.bot:
+                await self.bot.notify_error(f"Error executing BUY order for {symbol}", f"Exception: {str(e)}")
             return None
     
     def record_trade_sync(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict) -> int:
@@ -209,8 +236,17 @@ class FastTradingStrategy:
                 return
             
             position = self.active_positions[symbol]
+            
+            # Skip monitoring for simulated positions (they don't exist on exchange)
+            if position.get('simulated', False):
+                logger.debug(f"🎭 Skipping price monitoring for simulated position: {symbol}")
+                return
+            
             current_price = await self.client.get_symbol_price(symbol)
             if not current_price:
+                # Send Telegram notification for price retrieval failure in monitoring
+                if self.bot:
+                    await self.bot.notify_error(f"Could not get price for {symbol} during monitoring", "Price monitoring failed - position may need manual attention")
                 return
             
             entry_price = position['entry_price']
@@ -250,6 +286,10 @@ class FastTradingStrategy:
             logger.error(f"  Position data: {self.active_positions.get(symbol, 'Not found')}")
             logger.error(f"  Peak data: {self.position_peaks.get(symbol, 'Not found')}")
             logger.error(f"  Current price: {current_price if 'current_price' in locals() else 'Not available'}")
+            
+            # Send Telegram notification for monitoring exception
+            if self.bot:
+                await self.bot.notify_error(f"Error monitoring position {symbol}", f"Monitoring exception: {str(e)}")
     
     async def execute_smart_profit_taking(self, symbol: str, current_price: float, price_change_pct: float, peak_change_pct: float):
         """Execute smart profit taking strategy"""
@@ -347,6 +387,9 @@ class FastTradingStrategy:
             order = await self.client.place_market_order(symbol, 'SELL', quantity)
             if not order:
                 logger.error(f"Failed to place sell order for {symbol}")
+                # Send Telegram notification for failed sell order
+                if self.bot:
+                    await self.bot.notify_error(f"Failed to place SELL order for {symbol}", "Sell order placement failed - insufficient quantity or symbol not found")
                 return
             
             # Calculate P&L
@@ -382,6 +425,9 @@ class FastTradingStrategy:
             
         except Exception as e:
             logger.error(f"Error executing sell order: {e}")
+            # Send Telegram notification for sell order exception
+            if self.bot:
+                await self.bot.notify_error(f"Error executing SELL order for {symbol}", f"Exception: {str(e)}")
     
     def update_trade_status_sync(self, symbol: str, status: str, close_price: float, profit_loss: float):
         """Update trade status synchronously"""
