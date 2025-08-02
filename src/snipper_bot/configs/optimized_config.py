@@ -100,6 +100,18 @@ class OptimizedConfig:
         # Enable notifications if Telegram credentials are provided
         has_telegram = bool(self.TELEGRAM_BOT_TOKEN and self.TELEGRAM_CHAT_ID)
         self.ENABLE_NOTIFICATIONS = os.getenv('ENABLE_NOTIFICATIONS', str(has_telegram)).lower() == 'true'
+        
+        # Consent Configuration
+        self.REQUIRE_BUY_CONSENT = os.getenv('REQUIRE_BUY_CONSENT', 'false').lower() == 'true'
+        self.REQUIRE_SELL_CONSENT = os.getenv('REQUIRE_SELL_CONSENT', 'false').lower() == 'true'
+        self.CONSENT_TIMEOUT_SECONDS = int(os.getenv('CONSENT_TIMEOUT_SECONDS', '60'))  # 60 seconds timeout
+        self.CONSENT_ENABLED = self.REQUIRE_BUY_CONSENT or self.REQUIRE_SELL_CONSENT
+        
+        # Simulation Configuration (for testing consent mechanism)
+        self.SIMULATE_NEW_LISTINGS = os.getenv('SIMULATE_NEW_LISTINGS', 'false').lower() == 'true'
+        self.SIMULATION_INTERVAL_SECONDS = int(os.getenv('SIMULATION_INTERVAL_SECONDS', '60'))  # 60 seconds between simulations
+        self.SIMULATION_SYMBOLS = os.getenv('SIMULATION_SYMBOLS', 'TESTUSDC,DEMOUSDC,FAKEUSDC').split(',')
+        self.SIMULATION_ENABLED = self.SIMULATE_NEW_LISTINGS and self.BINANCE_TESTNET
     
     def expand_env_vars(self, value):
         """Expand environment variable references in a string"""

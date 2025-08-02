@@ -239,6 +239,10 @@ class FastBinanceClient:
     async def scan_for_new_listings(self) -> List[Dict]:
         """Fast scan for new listings with parallel processing"""
         try:
+            # Check if simulation mode is enabled
+            if self.config.SIMULATION_ENABLED:
+                return await self.simulate_new_listings()
+            
             # Get current exchange info
             exchange_info = await self.get_exchange_info()
             current_symbols = set()
@@ -279,6 +283,46 @@ class FastBinanceClient:
         except Exception as e:
             logger.error(f"Error scanning for new listings: {e}")
             return []
+    
+    async def simulate_new_listings(self) -> List[Dict]:
+        """Simulate new listings for testing consent mechanism"""
+        import random
+        import time
+        
+        # Check if it's time to simulate a new listing
+        current_time = time.time()
+        if not hasattr(self, '_last_simulation_time'):
+            self._last_simulation_time = 0
+        
+        if current_time - self._last_simulation_time < self.config.SIMULATION_INTERVAL_SECONDS:
+            return []
+        
+        # Reset simulation time
+        self._last_simulation_time = current_time
+        
+        # Generate a random symbol from the simulation list
+        symbol = random.choice(self.config.SIMULATION_SYMBOLS)
+        
+        # Generate realistic price data
+        base_price = random.uniform(0.1, 10.0)
+        volume = random.uniform(10000, 1000000)
+        
+        # Create simulated listing
+        simulated_listing = {
+            'symbol': symbol,
+            'base_asset': symbol.replace('USDC', ''),
+            'quote_asset': 'USDC',
+            'initial_price': base_price,
+            'volume': volume,
+            'status': 'active',
+            'simulated': True  # Flag to indicate this is simulated
+        }
+        
+        logger.info(f"🎭 SIMULATED NEW LISTING: {symbol} at ${base_price:.4f}")
+        logger.info(f"   📊 This is a TEST listing for consent mechanism testing")
+        logger.info(f"   ⏰ Next simulation in {self.config.SIMULATION_INTERVAL_SECONDS} seconds")
+        
+        return [simulated_listing]
     
     def add_new_listing_callback(self, callback: Callable):
         """Add a callback function to be called when new listings are detected"""

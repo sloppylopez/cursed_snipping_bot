@@ -23,6 +23,7 @@ A professional-grade Python trading bot that automatically detects and trades ne
 - **📊 Real-time Monitoring**: Live P&L tracking and position management
 - **🔧 Configurable**: Extensive command-line options and environment variables
 - **📱 Telegram Notifications**: Real-time alerts for trades, profits, and errors
+- **🔄 Trade Consent**: Optional user approval for buy/sell trades via Telegram
 - **🧪 Testnet Support**: Safe testing with fake money
 - **📈 Database Tracking**: Complete trade history and performance analytics
 
@@ -121,7 +122,74 @@ Get notifications on your phone when trades are executed:
    python test_telegram.py
    ```
 
-### 3. Run in Testnet Mode
+### 3. Set up Trade Consent (Optional)
+
+The bot can be configured to ask for user consent before executing trades. This is useful for manual oversight of trading decisions.
+
+### Enable Consent via Environment Variables:
+```bash
+# Enable consent for buy orders
+REQUIRE_BUY_CONSENT=true
+
+# Enable consent for sell orders  
+REQUIRE_SELL_CONSENT=true
+
+# Set consent timeout (default: 60 seconds)
+CONSENT_TIMEOUT_SECONDS=30
+```
+
+### Enable Consent via Command Line:
+```bash
+# Require consent for buy orders only
+python main.py --testnet --require-buy-consent
+
+# Require consent for both buy and sell orders
+python main.py --testnet --require-buy-consent --require-sell-consent --consent-timeout 30
+```
+
+### How Consent Works:
+1. When the bot finds a new listing (if buy consent is enabled), it sends a Telegram message with trade details
+2. You receive a message like: `🔄 CONSENT REQUEST: BUY 100.0 TESTUSDC @ $1.50 (ID: abc123)`
+3. Reply with: `approve abc123` to approve or `reject abc123` to reject
+4. If no response within the timeout period, the trade is automatically skipped
+
+## 4. Test Consent Mechanism (Testnet Only)
+
+Since testnet doesn't have real new listings, you can simulate them to test the consent mechanism:
+
+### Enable Simulation via Environment Variables:
+```bash
+# Enable simulation mode (testnet only)
+SIMULATE_NEW_LISTINGS=true
+SIMULATION_INTERVAL_SECONDS=10
+SIMULATION_SYMBOLS=TESTUSDC,DEMOUSDC,FAKEUSDC
+```
+
+### Enable Simulation via Command Line:
+```bash
+# Test consent with simulated listings every 10 seconds
+python main.py --testnet --simulate-new-listings --simulation-interval 10 --require-buy-consent
+```
+
+### Use the Test Script:
+```bash
+# Manual consent test (without bot)
+python scripts/test_consent_simulation.py --manual
+
+# Full simulation test (with bot)
+python scripts/test_consent_simulation.py --simulation
+```
+
+### Simulation Features:
+- **Safe Testing**: No real orders are placed, only simulated
+- **Configurable Timing**: Set how often to simulate new listings
+- **Custom Symbols**: Define which symbols to simulate
+- **Full Consent Flow**: Tests the complete consent request/response cycle
+- **Clear Logging**: All simulated actions are clearly marked as tests
+
+## 5. Start Trading
+
+### 4. Run in Testnet Mode
 
 ```bash
 # Basic testnet run
@@ -166,6 +234,11 @@ python main.py --live --profit-take 200 --trailing-stop 25
 
 # Database
 --db-file trades.db   # Database file path
+
+# Consent configuration
+--require-buy-consent  # Require consent before buy trades
+--require-sell-consent # Require consent before sell trades
+--consent-timeout 60   # Consent timeout in seconds
 ```
 
 ### Environment Variables
@@ -178,6 +251,12 @@ python main.py --live --profit-take 200 --trailing-stop 25
 | `STOP_LOSS_PERCENTAGE` | `15` | Stop loss level |
 | `TRAILING_STOP_PERCENTAGE` | `20` | Trailing stop from peak |
 | `SCAN_INTERVAL_SECONDS` | `3` | Scan interval in seconds |
+| `REQUIRE_BUY_CONSENT` | `false` | Require consent for buy trades |
+| `REQUIRE_SELL_CONSENT` | `false` | Require consent for sell trades |
+| `CONSENT_TIMEOUT_SECONDS` | `60` | Consent request timeout |
+| `SIMULATE_NEW_LISTINGS` | `false` | Simulate new listings for testing (testnet only) |
+| `SIMULATION_INTERVAL_SECONDS` | `30` | Interval in seconds between simulated listings |
+| `SIMULATION_SYMBOLS` | `TESTUSDC,DEMOUSDC,FAKEUSDC` | Comma-separated list of symbols to simulate |
 
 ## 📊 Usage Examples
 

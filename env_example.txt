@@ -56,4 +56,15 @@ TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
 
 # Alternative: Direct values (LESS SECURE)
 # TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
-# TELEGRAM_CHAT_ID=your_telegram_chat_id_here 
+# TELEGRAM_CHAT_ID=your_telegram_chat_id_here
+
+# Consent Configuration (Optional)
+# Set to true to require user consent before executing trades
+REQUIRE_BUY_CONSENT=false
+REQUIRE_SELL_CONSENT=false
+CONSENT_TIMEOUT_SECONDS=60
+
+# Simulation Configuration (for testing consent mechanism)
+SIMULATE_NEW_LISTINGS=false
+SIMULATION_INTERVAL_SECONDS=30
+SIMULATION_SYMBOLS=TESTUSDC,DEMOUSDC,FAKEUSDC 

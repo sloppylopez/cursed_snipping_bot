@@ -13,7 +13,7 @@ from ..configs.optimized_config import OptimizedConfig
 from ..clients.fast_binance_client import FastBinanceClient
 from ..strategies.fast_strategy import FastTradingStrategy
 from .database import TradeDatabase
-from ..utils.telegram import TelegramNotifier
+from ..utils.telegram import TelegramNotifier, ConsentManager
 
 class FastTradingBot:
     def __init__(self, config: OptimizedConfig):
@@ -23,8 +23,12 @@ class FastTradingBot:
         self.strategy = FastTradingStrategy(self.client, self.db, config, self)
         self.running = False
         
-        # Initialize Telegram notifier
+        # Initialize Telegram notifier and consent manager
         self.telegram = TelegramNotifier(config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
+        self.consent_manager = ConsentManager(self.telegram)
+        
+        # Set up the consent manager reference in telegram notifier
+        self.telegram.set_consent_manager(self.consent_manager)
         
         # Set up signal handlers for graceful shutdown
         signal.signal(signal.SIGINT, self.signal_handler)
@@ -162,6 +166,28 @@ class FastTradingBot:
         if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
             await self.telegram.send_error_notification(error, context)
     
+    async def check_telegram_updates(self):
+        """Check for incoming Telegram updates (consent responses)"""
+        try:
+            if not self.config.ENABLE_NOTIFICATIONS or not self.telegram.enabled:
+                return
+            
+            # Get updates with a short timeout
+            updates = await self.telegram.get_updates(timeout=1)
+            
+            for update in updates:
+                # Handle the update
+                await self.telegram.handle_incoming_message(update)
+                
+        except Exception as e:
+            # Don't log every error to avoid spam, only log occasionally
+            if hasattr(self, '_last_telegram_error_time'):
+                if time.time() - self._last_telegram_error_time > 60:  # Log once per minute
+                    logger.error(f"Error checking Telegram updates: {e}")
+                    self._last_telegram_error_time = time.time()
+            else:
+                self._last_telegram_error_time = time.time()
+    
     async def print_status(self):
         """Print current bot status"""
         try:
@@ -243,6 +269,14 @@ class FastTradingBot:
                     
                     # Monitor positions
                     await self.monitor_positions()
+                    
+                    # Check again after potentially long operation
+                    if not self.running:
+                        break
+                    
+                    # Check for Telegram updates (consent responses)
+                    if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+                        await self.check_telegram_updates()
                     
                     # Check again after potentially long operation
                     if not self.running:

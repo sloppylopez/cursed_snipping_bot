@@ -1,162 +1,132 @@
 # Example Bot Output
 
-Here's exactly what you'll see in the console when the bot runs:
+## Normal Operation (No Consent)
 
-## 🚀 Bot Startup
-```
-🤖 === BOT STATUS (TESTNET) ===
-   💰 USDC Balance: $1000.00
-   📊 Daily Trades: 0/5
-   📈 Active Positions: 0
-   🎯 Take Profit Target: 20%
-   🛑 Stop Loss Level: 10%
-   💸 Position Size: 10% of balance
-   ⏳ No active positions - waiting for new listings...
-   🔍 Scanning every 30 seconds
-   📈 Monitoring positions every 30 seconds
-```
-
-## 🔍 Scanning for New Listings
 ```
 🔍 SCANNING FOR NEW LISTINGS...
    📊 Exchange: Binance
    💰 Target Pairs: USDC pairs only
-   🕐 Scan Time: 2024-01-15 14:30:00
-   ⏳ No new listings found - continuing to monitor...
-```
+   🕐 Scan Time: 2024-01-15 14:30:25
 
-## 🎯 New Listing Detected
-```
-🎯 NEW LISTING DETECTED: BTCUSDC
+🎯 NEW LISTING DETECTED: PEPEUSDC
    📊 Exchange: Binance
-   💰 Trading Pair: BTCUSDC
-   🕐 Detection Time: 2024-01-15 14:35:30
-
-🔍 ANALYZING NEW LISTING: BTCUSDC
-   📊 Exchange: Binance
-   💰 Trading Pair: BTCUSDC
-   💵 Current Price: $0.000123
-   📈 24h Volume: $150,000.00
-   ✅ APPROVED: BTCUSDC passed all evaluation criteria!
-   🎯 TRADE OPPORTUNITY: New listing detected on Binance
-   📊 Expected Strategy: Pump & Dump pattern typical for new listings
-   🚀 Expected Movement: 20-50% price increase within first few hours
-
-   📝 Added to database with ID: 1
+   💰 Trading Pair: PEPEUSDC
+   🕐 Detection Time: 2024-01-15 14:30:25
+   📝 Added to database with ID: 123
    🚀 PROCEEDING WITH TRADE EXECUTION...
-```
-
-## 🚀 Buy Order Execution
-```
-🚀 EXECUTING BUY ORDER: BTCUSDC
-   💰 Position Size: 8130.081300 BTCUSDC
-   💵 Entry Price: $0.000123
-   💸 Total Cost: $100.00 USDC
-   🎯 Take Profit Target: 20%
-   🛑 Stop Loss Level: 10%
-   📈 Placing market BUY order...
-   ✅ SUCCESS: BUY ORDER EXECUTED!
-   📊 Order ID: 12345678
-   💰 Quantity: 8130.081300 BTCUSDC
-   💵 Price: $0.000123
-   💸 Total Cost: $100.00 USDC
-   🎯 Target Profit: $20.00
-   🛑 Stop Loss: $10.00
-   📈 Position opened and being monitored...
-
-   ✅ TRADE SUCCESSFUL: BTCUSDC position opened
+   ✅ BUY ORDER EXECUTED: PEPEUSDC
+      💰 Quantity: 1000000.000000
+      💵 Price: $0.000001
+      💸 Total: $1.00 USDC
+   ✅ TRADE SUCCESSFUL: PEPEUSDC position opened
    🎯 Strategy: Pump & Dump - New listing momentum
-   📈 Expected: 20-50% price increase within hours
+   📈 Expected: 15-30% price increase within hours
    🕐 Monitoring: Position will be tracked for profit/loss targets
 ```
 
-## 📊 Position Monitoring
-```
-📊 POSITION UPDATE: BTCUSDC
-   💵 Entry Price: $0.000123
-   📈 Current Price: $0.000135
-   📊 P&L: +9.76% ($9.76)
-   🎯 Target: 20% | 🛑 Stop: 10%
-```
+## With Consent Enabled
 
-## 🎯 Take Profit Triggered
 ```
-🎯 TAKE PROFIT TRIGGERED: BTCUSDC
-   📈 Current P&L: 20.33% ($20.33)
-   🎯 Target Achieved: 20%
-   💰 Executing SELL order for profit...
-
-💰 EXECUTING SELL ORDER: BTCUSDC
-   📊 Reason: TAKE_PROFIT
-   💰 Quantity: 8130.081300 BTCUSDC
-   💵 Entry Price: $0.000123
-   📈 Current Price: $0.000148
-   📉 Placing market SELL order...
-   🎉 PROFIT TAKEN: BTCUSDC
-   📊 Order ID: 12345679
-   💰 Quantity Sold: 8130.081300 BTCUSDC
-   💵 Sell Price: $0.000148
-   💸 Total Received: $120.33 USDC
-   📈 Profit: $20.33 USDC (20.33%)
-   🎯 Target Achievement: 101.7% of target
-   🚀 SUCCESS: Pump & Dump strategy executed successfully!
-```
-
-## 🤖 Updated Bot Status
-```
-🤖 === BOT STATUS (TESTNET) ===
-   💰 USDC Balance: $1120.33
-   📊 Daily Trades: 1/5
-   📈 Active Positions: 0
-   🎯 Take Profit Target: 20%
-   🛑 Stop Loss Level: 10%
-   💸 Position Size: 10% of balance
-   ⏳ No active positions - waiting for new listings...
-   🔍 Scanning every 30 seconds
-   📈 Monitoring positions every 30 seconds
-```
-
-## 🛑 Stop Loss Example
-```
-🛑 STOP LOSS TRIGGERED: BTCUSDC
-   📉 Current P&L: -10.57% (-$10.57)
-   🛑 Stop Loss Hit: 10%
-   💰 Executing SELL order to limit losses...
-
-💰 EXECUTING SELL ORDER: BTCUSDC
-   📊 Reason: STOP_LOSS
-   💰 Quantity: 8130.081300 BTCUSDC
-   💵 Entry Price: $0.000123
-   📈 Current Price: $0.000110
-   📉 Placing market SELL order...
-   🛑 STOP LOSS EXECUTED: BTCUSDC
-   📊 Order ID: 12345680
-   💰 Quantity Sold: 8130.081300 BTCUSDC
-   💵 Sell Price: $0.000110
-   💸 Total Received: $89.43 USDC
-   📉 Loss: $10.57 USDC (-10.57%)
-   🛡️ Risk Management: Losses limited as planned
-```
-
-## ❌ Rejected Listings
-```
-🔍 ANALYZING NEW LISTING: LOWVOLUSDC
+🔍 SCANNING FOR NEW LISTINGS...
    📊 Exchange: Binance
-   💰 Trading Pair: LOWVOLUSDC
-   💵 Current Price: $0.000001
-   📈 24h Volume: $50,000.00
-   ❌ REJECTED: Volume too low - $50,000.00 < $100,000.00 minimum
+   💰 Target Pairs: USDC pairs only
+   🕐 Scan Time: 2024-01-15 14:30:25
 
-🔍 ANALYZING NEW LISTING: ALREADYTRADEDUSDC
+🎯 NEW LISTING DETECTED: PEPEUSDC
    📊 Exchange: Binance
-   💰 Trading Pair: ALREADYTRADEDUSDC
-   ❌ REJECTED: Already traded ALREADYTRADEDUSDC today - skipping duplicate
+   💰 Trading Pair: PEPEUSDC
+   🕐 Detection Time: 2024-01-15 14:30:25
+   📝 Added to database with ID: 123
+   🔄 Requesting consent for BUY PEPEUSDC
+   📱 Consent request sent for BUY PEPEUSDC (ID: a1b2c3d4)
+   
+   [User receives Telegram message with consent request]
+   
+   ✅ Consent APPROVED for BUY PEPEUSDC
+   🚀 PROCEEDING WITH TRADE EXECUTION...
+   ✅ BUY ORDER EXECUTED: PEPEUSDC
+      💰 Quantity: 1000000.000000
+      💵 Price: $0.000001
+      💸 Total: $1.00 USDC
+   ✅ TRADE SUCCESSFUL: PEPEUSDC position opened
 ```
 
-This enhanced output provides:
-- ✅ **Clear visual indicators** with emojis
-- ✅ **Detailed trade analysis** with specific reasons
-- ✅ **Real-time P&L tracking** in both percentage and dollar amounts
-- ✅ **Strategy explanations** for each decision
-- ✅ **Professional formatting** that's easy to read
-- ✅ **Comprehensive status updates** every 5 minutes 
+## Consent Rejected Example
+
+```
+🎯 NEW LISTING DETECTED: DOGEUSDC
+   📊 Exchange: Binance
+   💰 Trading Pair: DOGEUSDC
+   🕐 Detection Time: 2024-01-15 14:35:10
+   📝 Added to database with ID: 124
+   🔄 Requesting consent for BUY DOGEUSDC
+   📱 Consent request sent for BUY DOGEUSDC (ID: e5f6g7h8)
+   
+   [User receives Telegram message and replies: "reject e5f6g7h8"]
+   
+   ❌ Consent REJECTED for BUY DOGEUSDC - skipping trade
+```
+
+## Sell Consent Example
+
+```
+📈 NEW PEAK: PEPEUSDC at $0.000002
+   🎯 PARTIAL PROFIT: PEPEUSDC +100% ($1.00)
+   🔄 Requesting consent for SELL PEPEUSDC
+   📱 Consent request sent for SELL PEPEUSDC (ID: i9j0k1l2)
+   
+   [User receives Telegram message and replies: "approve i9j0k1l2"]
+   
+   ✅ Consent APPROVED for SELL PEPEUSDC
+   🎉 PROFIT TAKEN: PEPEUSDC +100.00% ($1.00)
+```
+
+## Telegram Consent Message Format
+
+```
+🔄 TRADE CONSENT REQUEST
+
+🟢 Action: BUY
+📈 Symbol: PEPEUSDC
+💰 Price: $0.000001
+📊 Quantity: 1000000.000000
+💸 Total: $1.00
+🎯 Reason: New Listing
+
+⏰ Timeout: 60 seconds
+🆔 ID: a1b2c3d4
+
+Reply with:
+✅ approve a1b2c3d4 - to approve
+❌ reject a1b2c3d4 - to reject
+```
+
+## Configuration Examples
+
+### Environment Variables (.env)
+```env
+# Enable consent for all trades
+REQUIRE_BUY_CONSENT=true
+REQUIRE_SELL_CONSENT=true
+CONSENT_TIMEOUT_SECONDS=60
+
+# Telegram setup (required for consent)
+TELEGRAM_BOT_TOKEN=your_bot_token_here
+TELEGRAM_CHAT_ID=your_chat_id_here
+ENABLE_NOTIFICATIONS=true
+```
+
+### Command Line
+```bash
+# Enable consent for buy trades only
+python main.py --testnet --require-buy-consent
+
+# Enable consent for sell trades only  
+python main.py --testnet --require-sell-consent
+
+# Enable consent for all trades with 30-second timeout
+python main.py --testnet --require-buy-consent --require-sell-consent --consent-timeout 30
+
+# Test consent functionality
+python scripts/test_consent.py
+``` 

@@ -73,68 +73,94 @@ class FastTradingStrategy:
             return 0.0
     
     async def execute_buy_order(self, symbol: str, listing_data: Dict) -> Optional[Dict]:
-        """Execute buy order with minimal logging for speed"""
+        """Execute buy order with consent check"""
         try:
-            current_price = listing_data.get('initial_price')
+            # Check if this is a simulated listing
+            is_simulated = listing_data.get('simulated', False)
+            
+            # Get current price
+            current_price = listing_data.get('initial_price', 0)
             if not current_price:
                 current_price = await self.client.get_symbol_price(symbol)
-                if not current_price:
-                    logger.error(f"Could not get price for {symbol}")
+            
+            if not current_price:
+                logger.error(f"❌ Could not get price for {symbol}")
+                return None
+            
+            # Calculate quantity based on position size
+            position_size_usdc = self.config.POSITION_SIZE_USDC
+            quantity = position_size_usdc / current_price
+            
+            # Check for consent if required
+            if self.config.REQUIRE_BUY_CONSENT and self.bot and self.bot.consent_manager:
+                logger.info(f"🔄 Requesting consent for BUY {symbol}")
+                approved = await self.bot.consent_manager.request_consent(
+                    action="BUY",
+                    symbol=symbol,
+                    price=current_price,
+                    quantity=quantity,
+                    reason="New Listing" + (" (SIMULATION)" if is_simulated else ""),
+                    timeout_seconds=self.config.CONSENT_TIMEOUT_SECONDS
+                )
+                
+                if not approved:
+                    logger.info(f"❌ Consent REJECTED for BUY {symbol} - skipping trade")
                     return None
+                else:
+                    logger.info(f"✅ Consent APPROVED for BUY {symbol}")
             
-            # Calculate position size
-            quantity = await self.calculate_position_size(symbol, current_price)
-            if quantity <= 0:
-                logger.error(f"Invalid quantity for {symbol}: {quantity}")
-                return None
+            # For simulated listings, don't actually place orders
+            if is_simulated:
+                logger.info(f"🎭 SIMULATED ORDER: Would place BUY {quantity:.6f} {symbol} @ ${current_price:.4f}")
+                logger.info(f"   💰 Total: ${position_size_usdc:.2f} USDC")
+                logger.info(f"   ⚠️  This is a TEST - no actual order placed")
+                
+                # Create a simulated order response
+                simulated_order = {
+                    'symbol': symbol,
+                    'orderId': f"SIM_{int(time.time())}",
+                    'price': str(current_price),
+                    'quantity': str(quantity),
+                    'side': 'BUY',
+                    'status': 'FILLED',
+                    'simulated': True
+                }
+                
+                # Add to active positions for monitoring
+                self.active_positions[symbol] = {
+                    'symbol': symbol,
+                    'quantity': quantity,
+                    'entry_price': current_price,
+                    'entry_time': time.time(),
+                    'order_id': simulated_order['orderId'],
+                    'simulated': True
+                }
+                
+                return simulated_order
             
-            # Execute market buy order
+            # Place actual order for real listings
+            logger.info(f"🚀 Placing BUY order: {quantity:.6f} {symbol} @ ${current_price:.4f}")
             order = await self.client.place_market_order(symbol, 'BUY', quantity)
-            if not order:
-                logger.error(f"Failed to place buy order for {symbol}")
-                return None
             
-            # Send Telegram notification
-            if self.bot:
-                await self.bot.notify_trade(symbol, 'BUY', current_price, quantity, "New Listing")
-            
-            # Record trade in database and get trade_id
-            trade_id = None
-            if self.config.ASYNC_DATABASE:
-                # For async, we'll start the task and update trade_id when it completes
-                asyncio.create_task(self.record_trade_async(symbol, 'BUY', quantity, current_price, listing_data))
+            if order:
+                logger.info(f"✅ Order placed successfully: {order.get('orderId', 'N/A')}")
+                
+                # Add to active positions
+                self.active_positions[symbol] = {
+                    'symbol': symbol,
+                    'quantity': quantity,
+                    'entry_price': current_price,
+                    'entry_time': time.time(),
+                    'order_id': order.get('orderId', 'N/A')
+                }
+                
+                return order
             else:
-                trade_id = self.record_trade_sync(symbol, 'BUY', quantity, current_price, listing_data)
-            
-            # Initialize position peak tracking
-            self.position_peaks[symbol] = current_price
-            logger.info(f"   🔧 Initialized peak tracking for new position {symbol} at ${current_price:.6f}")
-            
-            # Add to active positions
-            self.active_positions[symbol] = {
-                'entry_price': current_price,
-                'quantity': quantity,
-                'order_id': order['orderId'],
-                'entry_time': time.time(),
-                'trade_id': trade_id  # Store trade_id for later use (async will update this)
-            }
-            
-            # Initialize tracking for smart profit taking
-            self.position_peaks[symbol] = current_price
-            self.partial_sales[symbol] = []
-            
-            # Increment daily trade count
-            self.db.increment_daily_trade_count()
-            
-            logger.info(f"   ✅ BUY ORDER EXECUTED: {symbol}")
-            logger.info(f"      💰 Quantity: {quantity:.6f}")
-            logger.info(f"      💵 Price: ${current_price:.6f}")
-            logger.info(f"      💸 Total: ${quantity * current_price:.2f} USDC")
-            
-            return order
-            
+                logger.error(f"❌ Failed to place order for {symbol}")
+                return None
+                
         except Exception as e:
-            logger.error(f"Error executing buy order: {e}")
+            logger.error(f"❌ Error executing buy order for {symbol}: {e}")
             return None
     
     def record_trade_sync(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict) -> int:
@@ -290,6 +316,24 @@ class FastTradingStrategy:
             position = self.active_positions[symbol]
             quantity = position['quantity']
             
+            # Check for consent if required
+            if self.config.REQUIRE_SELL_CONSENT and self.bot and self.bot.consent_manager:
+                logger.info(f"🔄 Requesting consent for SELL {symbol}")
+                approved = await self.bot.consent_manager.request_consent(
+                    action="SELL",
+                    symbol=symbol,
+                    price=current_price,
+                    quantity=quantity,
+                    reason=reason,
+                    timeout_seconds=self.config.CONSENT_TIMEOUT_SECONDS
+                )
+                
+                if not approved:
+                    logger.info(f"❌ Consent REJECTED for SELL {symbol} - skipping trade")
+                    return
+                else:
+                    logger.info(f"✅ Consent APPROVED for SELL {symbol}")
+            
             # Execute market sell order
             order = await self.client.place_market_order(symbol, 'SELL', quantity)
             if not order:
@@ -378,10 +422,20 @@ class FastTradingStrategy:
     async def handle_new_listing(self, symbol: str, listing_data: Dict):
         """Handle new listing with detailed logging"""
         try:
-            logger.info(f"🎯 NEW LISTING DETECTED: {symbol}")
-            logger.info(f"   📊 Exchange: Binance")
-            logger.info(f"   💰 Trading Pair: {symbol}")
-            logger.info(f"   🕐 Detection Time: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+            # Check if this is a simulated listing
+            is_simulated = listing_data.get('simulated', False)
+            
+            if is_simulated:
+                logger.info(f"🎭 SIMULATED NEW LISTING DETECTED: {symbol}")
+                logger.info(f"   📊 Exchange: Binance Testnet (SIMULATION)")
+                logger.info(f"   💰 Trading Pair: {symbol}")
+                logger.info(f"   🕐 Detection Time: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+                logger.info(f"   ⚠️  This is a TEST listing for consent mechanism testing")
+            else:
+                logger.info(f"🎯 NEW LISTING DETECTED: {symbol}")
+                logger.info(f"   📊 Exchange: Binance")
+                logger.info(f"   💰 Trading Pair: {symbol}")
+                logger.info(f"   🕐 Detection Time: {time.strftime('%Y-%m-%d %H:%M:%S')}")
             
             # Evaluate the listing
             if not await self.evaluate_new_listing(symbol, listing_data):
@@ -402,10 +456,16 @@ class FastTradingStrategy:
             logger.info(f"   🚀 PROCEEDING WITH TRADE EXECUTION...")
             order = await self.execute_buy_order(symbol, listing_data)
             if order:
-                logger.info(f"   ✅ TRADE SUCCESSFUL: {symbol} position opened")
-                logger.info(f"   🎯 Strategy: Pump & Dump - New listing momentum")
-                logger.info(f"   📈 Expected: 15-30% price increase within hours")
-                logger.info(f"   🕐 Monitoring: Position will be tracked for profit/loss targets")
+                if is_simulated:
+                    logger.info(f"   ✅ SIMULATED TRADE SUCCESSFUL: {symbol} position opened")
+                    logger.info(f"   🎯 Strategy: Pump & Dump - New listing momentum (SIMULATION)")
+                    logger.info(f"   📈 Expected: 15-30% price increase within hours (SIMULATION)")
+                    logger.info(f"   🕐 Monitoring: Position will be tracked for profit/loss targets (SIMULATION)")
+                else:
+                    logger.info(f"   ✅ TRADE SUCCESSFUL: {symbol} position opened")
+                    logger.info(f"   🎯 Strategy: Pump & Dump - New listing momentum")
+                    logger.info(f"   📈 Expected: 15-30% price increase within hours")
+                    logger.info(f"   🕐 Monitoring: Position will be tracked for profit/loss targets")
             else:
                 logger.error(f"   ❌ TRADE FAILED: {symbol} - Could not execute buy order")
                 
