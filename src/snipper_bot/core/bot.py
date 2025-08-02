@@ -62,12 +62,17 @@ class FastTradingBot:
             open_trades = self.db.get_open_trades()
             for trade in open_trades:
                 symbol = trade['symbol']
+                entry_price = trade['price']
                 self.strategy.active_positions[symbol] = {
-                    'entry_price': trade['price'],
+                    'entry_price': entry_price,
                     'quantity': trade['quantity'],
                     'order_id': trade.get('id'),
                     'entry_time': time.time()
                 }
+                
+                # Initialize position peak tracking for loaded positions
+                self.strategy.position_peaks[symbol] = entry_price
+                logger.info(f"   🔧 Loaded position {symbol} with peak tracking initialized at ${entry_price:.6f}")
             
             logger.info(f"Loaded {len(self.strategy.active_positions)} existing positions")
             

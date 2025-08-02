@@ -19,6 +19,10 @@ class SnipperBotDashboard {
     }
 
     init() {
+        console.log('🚀 Snipper Bot Dashboard initializing...');
+        console.log('💡 If you see connection errors, make sure the web server is running:');
+        console.log('   python scripts/web_server.py --testnet');
+        
         this.initWebSocket();
         this.initEventListeners();
         this.initCharts();
@@ -90,7 +94,7 @@ class SnipperBotDashboard {
             this.ws = new WebSocket(wsUrl);
 
             this.ws.onopen = () => {
-                console.log('WebSocket connected');
+                console.log('✅ WebSocket connected successfully');
                 this.updateConnectionStatus(true);
                 this.reconnectAttempts = 0;
             };
@@ -105,18 +109,20 @@ class SnipperBotDashboard {
             };
 
             this.ws.onclose = () => {
-                console.log('WebSocket disconnected');
+                console.log('🔌 WebSocket disconnected');
                 this.updateConnectionStatus(false);
                 this.scheduleReconnect();
             };
 
             this.ws.onerror = (error) => {
-                console.error('WebSocket error:', error);
+                console.log('⚠️ WebSocket connection failed - server may not be running or WebSocket endpoint not available');
+                console.log('💡 Make sure the web server is running: python scripts/web_server.py --testnet');
                 this.updateConnectionStatus(false);
             };
 
         } catch (error) {
-            console.error('Error creating WebSocket:', error);
+            console.log('⚠️ WebSocket initialization failed - browser may not support WebSocket or server is down');
+            console.log('💡 Make sure the web server is running: python scripts/web_server.py --testnet');
             this.updateConnectionStatus(false);
             this.scheduleReconnect();
         }
@@ -201,6 +207,13 @@ class SnipperBotDashboard {
     }
 
     initCharts() {
+        // Check if Chart.js is available
+        if (typeof Chart === 'undefined') {
+            console.log('⚠️ Chart.js library not loaded - P&L charts will be disabled');
+            console.log('💡 This is normal if the CDN is slow or blocked - dashboard will still work');
+            return;
+        }
+
         const ctx = document.getElementById('pnlChart').getContext('2d');
 
         this.pnlChart = new Chart(ctx, {
@@ -271,7 +284,13 @@ class SnipperBotDashboard {
             const status = await response.json();
             this.updateStatusDisplay(status);
         } catch (error) {
-            console.error('Error loading status:', error);
+            if (error.message.includes('HTTP 404')) {
+                console.log('⚠️ Bot status API not found - server may not be running or bot not started');
+            } else if (error.message.includes('Failed to fetch')) {
+                console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
+            } else {
+                console.log(`⚠️ Error loading bot status: ${error.message}`);
+            }
         }
     }
 
@@ -283,7 +302,13 @@ class SnipperBotDashboard {
             const positions = await response.json();
             this.updatePositionsTable(positions);
         } catch (error) {
-            console.error('Error loading positions:', error);
+            if (error.message.includes('HTTP 404')) {
+                console.log('⚠️ Positions API not found - server may not be running or bot not started');
+            } else if (error.message.includes('Failed to fetch')) {
+                console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
+            } else {
+                console.log(`⚠️ Error loading positions: ${error.message}`);
+            }
             this.showPositionsError();
         }
     }
@@ -296,20 +321,32 @@ class SnipperBotDashboard {
             const trades = await response.json();
             this.updateTradesTable(trades);
         } catch (error) {
-            console.error('Error loading trades:', error);
+            if (error.message.includes('HTTP 404')) {
+                console.log('⚠️ Trades API not found - server may not be running or bot not started');
+            } else if (error.message.includes('Failed to fetch')) {
+                console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
+            } else {
+                console.log(`⚠️ Error loading trades: ${error.message}`);
+            }
             this.showTradesError();
         }
     }
 
     async loadListings() {
         try {
-            const response = await fetch('/api/listings?hours=24');
+            const response = await fetch('/api/listings?hours=168');
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
             const listings = await response.json();
             this.updateListingsDisplay(listings);
         } catch (error) {
-            console.error('Error loading listings:', error);
+            if (error.message.includes('HTTP 404')) {
+                console.log('⚠️ Listings API not found - server may not be running or bot not started');
+            } else if (error.message.includes('Failed to fetch')) {
+                console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
+            } else {
+                console.log(`⚠️ Error loading listings: ${error.message}`);
+            }
         }
     }
 
@@ -321,7 +358,13 @@ class SnipperBotDashboard {
             const config = await response.json();
             this.updateConfigForm(config);
         } catch (error) {
-            console.error('Error loading config:', error);
+            if (error.message.includes('HTTP 404')) {
+                console.log('⚠️ Config API not found - server may not be running or bot not started');
+            } else if (error.message.includes('Failed to fetch')) {
+                console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
+            } else {
+                console.log(`⚠️ Error loading config: ${error.message}`);
+            }
         }
     }
 

@@ -106,6 +106,10 @@ class FastTradingStrategy:
             else:
                 trade_id = self.record_trade_sync(symbol, 'BUY', quantity, current_price, listing_data)
             
+            # Initialize position peak tracking
+            self.position_peaks[symbol] = current_price
+            logger.info(f"   🔧 Initialized peak tracking for new position {symbol} at ${current_price:.6f}")
+            
             # Add to active positions
             self.active_positions[symbol] = {
                 'entry_price': current_price,
@@ -179,6 +183,11 @@ class FastTradingStrategy:
             entry_price = position['entry_price']
             quantity = position['quantity']
             
+            # Initialize position peak if not exists (for positions loaded from database)
+            if symbol not in self.position_peaks:
+                self.position_peaks[symbol] = max(current_price, entry_price)
+                logger.info(f"   🔧 Initialized peak tracking for {symbol} at ${self.position_peaks[symbol]:.6f}")
+            
             # Update peak price tracking
             if current_price > self.position_peaks[symbol]:
                 self.position_peaks[symbol] = current_price
@@ -204,7 +213,10 @@ class FastTradingStrategy:
                     return
             
         except Exception as e:
-            logger.error(f"Error monitoring position {symbol}: {e}")
+            logger.error(f"Error monitoring position {symbol}: {str(e)}")
+            logger.error(f"  Position data: {self.active_positions.get(symbol, 'Not found')}")
+            logger.error(f"  Peak data: {self.position_peaks.get(symbol, 'Not found')}")
+            logger.error(f"  Current price: {current_price if 'current_price' in locals() else 'Not available'}")
     
     async def execute_smart_profit_taking(self, symbol: str, current_price: float, price_change_pct: float, peak_change_pct: float):
         """Execute smart profit taking strategy"""
@@ -263,7 +275,11 @@ class FastTradingStrategy:
                 return
                 
         except Exception as e:
-            logger.error(f"Error in smart profit taking for {symbol}: {e}")
+            logger.error(f"Error in smart profit taking for {symbol}: {str(e)}")
+            logger.error(f"  Position data: {self.active_positions.get(symbol, 'Not found')}")
+            logger.error(f"  Current price: {current_price}")
+            logger.error(f"  Price change: {price_change_pct:.2f}%")
+            logger.error(f"  Peak change: {peak_change_pct:.2f}%")
     
     async def execute_sell_order(self, symbol: str, reason: str, current_price: float):
         """Execute sell order with minimal logging"""
