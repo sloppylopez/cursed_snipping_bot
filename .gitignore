@@ -8,6 +8,12 @@
 *.sqlite
 *.sqlite3
 
+# Configuration files
+config.json
+bot_config.json
+dashboard_config.json
+user_config.json
+
 # Log files
 *.log
 logs/

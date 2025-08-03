@@ -164,6 +164,11 @@ class FastTradingStrategy:
                 return None
             
             # Check for consent if required
+            logger.info(f"🔍 Consent check for BUY {symbol}:")
+            logger.info(f"   - REQUIRE_BUY_CONSENT: {self.config.REQUIRE_BUY_CONSENT}")
+            logger.info(f"   - bot exists: {self.bot is not None}")
+            logger.info(f"   - consent_manager exists: {self.bot.consent_manager is not None if self.bot else False}")
+            
             if self.config.REQUIRE_BUY_CONSENT and self.bot and self.bot.consent_manager:
                 logger.info(f"🔄 Requesting consent for BUY {symbol}")
                 approved = await self.bot.consent_manager.request_consent(
@@ -180,6 +185,8 @@ class FastTradingStrategy:
                     return None
                 else:
                     logger.info(f"✅ Consent APPROVED for BUY {symbol}")
+            else:
+                logger.info(f"🔄 No consent required for BUY {symbol} - proceeding with trade")
             
             # For simulated listings, don't actually place orders
             if is_simulated:
@@ -407,6 +414,12 @@ class FastTradingStrategy:
             quantity = position['quantity']
             
             # Check for consent if required (skip for shutdown)
+            logger.info(f"🔍 Consent check for SELL {symbol}:")
+            logger.info(f"   - skip_consent: {skip_consent}")
+            logger.info(f"   - REQUIRE_SELL_CONSENT: {self.config.REQUIRE_SELL_CONSENT}")
+            logger.info(f"   - bot exists: {self.bot is not None}")
+            logger.info(f"   - consent_manager exists: {self.bot.consent_manager is not None if self.bot else False}")
+            
             if not skip_consent and self.config.REQUIRE_SELL_CONSENT and self.bot and self.bot.consent_manager:
                 logger.info(f"🔄 Requesting consent for SELL {symbol}")
                 approved = await self.bot.consent_manager.request_consent(
@@ -425,6 +438,8 @@ class FastTradingStrategy:
                     logger.info(f"✅ Consent APPROVED for SELL {symbol}")
             elif skip_consent:
                 logger.info(f"🔄 Skipping consent for SELL {symbol} (shutdown mode)")
+            else:
+                logger.info(f"🔄 No consent required for SELL {symbol} - proceeding with trade")
             
             # Execute market sell order
             order = await self.client.place_market_order(symbol, 'SELL', quantity)

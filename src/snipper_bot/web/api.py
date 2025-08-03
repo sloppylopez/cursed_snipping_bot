@@ -6,6 +6,7 @@ Provides real-time dashboard, API endpoints, and bot controls
 
 import asyncio
 import json
+import os
 import sqlite3
 import time
 from datetime import datetime, timedelta
@@ -14,7 +15,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 import uvicorn
@@ -35,6 +35,43 @@ class BotConfig(BaseModel):
     scan_interval_seconds: int
     minimal_logging: bool
     binance_testnet: bool
+
+class BotStartConfig(BaseModel):
+    """Complete bot configuration for dashboard startup"""
+    # Mode
+    testnet: bool = True
+    
+    # Consent Settings
+    require_buy_consent: bool = False
+    require_sell_consent: bool = False
+    consent_timeout_seconds: int = 60
+    
+    # Simulation Settings5trh
+    simulate_new_listings: bool = False
+    simulation_interval_seconds: int = 60
+    
+    # Trading Settings
+    allocation_percentage: float = 10.0
+    max_trades_per_day: int = 10
+    profit_take_percentage: float = 50.0
+    stop_loss_percentage: float = 15.0
+    trailing_stop_percentage: float = 20.0
+    scan_interval_seconds: int = 3
+    
+    # Notifications
+    enable_notifications: bool = True
+    telegram_bot_token: Optional[str] = None
+    telegram_chat_id: Optional[str] = None
+    
+    # Logging
+    verbose: bool = False
+    minimal_logging: bool = False
+
+
+class BotStartResponse(BaseModel):
+    """Response model for bot start endpoint"""
+    message: str
+    config: Dict[str, Any]
 
 
 class BotStatus(BaseModel):
@@ -111,27 +148,20 @@ class WebSocketManager:
 
 
 class SnipperBotAPI:
-    """Main FastAPI application for Snipper Bot web interface"""
-    
+    """Main API class for the Snipper Bot web interface"""
+
     def __init__(self):
-        self.app = FastAPI(
-            title="Snipper Bot Dashboard",
-            description="Ultra-Fast Binance New Listing Sniper Bot Web Interface",
-            version="1.0.0"
-        )
-        
+        self.app = FastAPI(title="Snipper Bot API", version="1.0.0")
         self.bot: Optional[FastTradingBot] = None
+        self.bot_task: Optional[asyncio.Task] = None
         self.config: Optional[OptimizedConfig] = None
         self.db: Optional[TradeDatabase] = None
         self.websocket_manager = WebSocketManager()
+        self.config_persistence = ConfigPersistence()
         self.start_time = time.time()
-        self.bot_task: Optional[asyncio.Task] = None
         
-        # Setup templates and static files
-        self.templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-        
-        self._setup_routes()
         self._setup_static_files()
+        self._setup_routes()
     
     def _setup_static_files(self):
         """Setup static file serving"""
@@ -145,7 +175,10 @@ class SnipperBotAPI:
         @self.app.get("/", response_class=HTMLResponse)
         async def dashboard(request: Request):
             """Main dashboard page"""
-            return self.templates.TemplateResponse("dashboard.html", {"request": request})
+            template_path = Path(__file__).parent / "templates" / "dashboard.html"
+            with open(template_path, 'r', encoding='utf-8') as f:
+                html_content = f.read()
+            return HTMLResponse(content=html_content)
         
 
         
@@ -228,28 +261,77 @@ class SnipperBotAPI:
                 binance_testnet=self.config.BINANCE_TESTNET
             )
         
+        @self.app.get("/api/bot/config")
+        async def get_bot_start_config() -> BotStartConfig:
+            """Get current bot startup configuration"""
+            # Try to load saved configuration first
+            saved_config = self.config_persistence.load_config()
+            if saved_config:
+                return saved_config
+            
+            # If no saved config, return current bot config or defaults
+            if self.config:
+                return BotStartConfig(
+                    testnet=self.config.BINANCE_TESTNET,
+                    require_buy_consent=self.config.REQUIRE_BUY_CONSENT,
+                    require_sell_consent=self.config.REQUIRE_SELL_CONSENT,
+                    consent_timeout_seconds=self.config.CONSENT_TIMEOUT_SECONDS,
+                    simulate_new_listings=self.config.SIMULATE_NEW_LISTINGS,
+                    simulation_interval_seconds=self.config.SIMULATION_INTERVAL_SECONDS,
+                    allocation_percentage=self.config.ALLOCATION_PERCENTAGE,
+                    max_trades_per_day=self.config.MAX_TRADES_PER_DAY,
+                    profit_take_percentage=self.config.PROFIT_TAKE_PERCENTAGE,
+                    stop_loss_percentage=self.config.STOP_LOSS_PERCENTAGE,
+                    trailing_stop_percentage=self.config.TRAILING_STOP_PERCENTAGE,
+                    scan_interval_seconds=self.config.SCAN_INTERVAL_SECONDS,
+                    enable_notifications=self.config.ENABLE_NOTIFICATIONS,
+                    telegram_bot_token=self.config.TELEGRAM_BOT_TOKEN,
+                    telegram_chat_id=self.config.TELEGRAM_CHAT_ID,
+                    verbose=self.config.LOG_LEVEL == "DEBUG",
+                    minimal_logging=self.config.MINIMAL_LOGGING
+                )
+            
+            # Return default configuration
+            return self.config_persistence.get_default_config()
+        
         @self.app.post("/api/config")
         async def update_config(new_config: BotConfig) -> Dict[str, str]:
             """Update bot configuration"""
             if not self.config:
                 raise HTTPException(status_code=503, detail="Config not loaded")
             
-            # Update configuration
-            self.config.ALLOCATION_PERCENTAGE = new_config.allocation_percentage
-            self.config.MAX_TRADES_PER_DAY = new_config.max_trades_per_day
-            self.config.PROFIT_TAKE_PERCENTAGE = new_config.profit_take_percentage
-            self.config.STOP_LOSS_PERCENTAGE = new_config.stop_loss_percentage
-            self.config.TRAILING_STOP_PERCENTAGE = new_config.trailing_stop_percentage
-            self.config.SCAN_INTERVAL_SECONDS = new_config.scan_interval_seconds
-            self.config.MINIMAL_LOGGING = new_config.minimal_logging
-            
-            # Broadcast update to WebSocket clients
-            await self.websocket_manager.broadcast({
-                "type": "config_updated",
-                "data": new_config.dict()
-            })
-            
-            return {"message": "Configuration updated successfully"}
+            try:
+                # Update the configuration
+                self.config.ALLOCATION_PERCENTAGE = new_config.allocation_percentage
+                self.config.MAX_TRADES_PER_DAY = new_config.max_trades_per_day
+                self.config.PROFIT_TAKE_PERCENTAGE = new_config.profit_take_percentage
+                self.config.STOP_LOSS_PERCENTAGE = new_config.stop_loss_percentage
+                self.config.TRAILING_STOP_PERCENTAGE = new_config.trailing_stop_percentage
+                self.config.SCAN_INTERVAL_SECONDS = new_config.scan_interval_seconds
+                self.config.MINIMAL_LOGGING = new_config.minimal_logging
+                self.config.BINANCE_TESTNET = new_config.binance_testnet
+                
+                await self.websocket_manager.broadcast({
+                    "type": "config_updated",
+                    "data": {"message": "Configuration updated"}
+                })
+                
+                return {"message": "Configuration updated successfully"}
+            except Exception as e:
+                logger.error(f"Error updating config: {e}")
+                raise HTTPException(status_code=500, detail=f"Failed to update configuration: {str(e)}")
+        
+        @self.app.post("/api/bot/config/save")
+        async def save_bot_config(save_config: BotStartConfig) -> Dict[str, str]:
+            """Save bot configuration to file without starting the bot"""
+            try:
+                if self.config_persistence.save_config(save_config):
+                    return {"message": "Configuration saved successfully"}
+                else:
+                    raise HTTPException(status_code=500, detail="Failed to save configuration")
+            except Exception as e:
+                logger.error(f"Error saving bot config: {e}")
+                raise HTTPException(status_code=500, detail=f"Failed to save configuration: {str(e)}")
         
         @self.app.get("/api/positions")
         async def get_positions() -> List[PositionInfo]:
@@ -277,24 +359,84 @@ class SnipperBotAPI:
             return self._get_daily_trade_stats()
         
         @self.app.post("/api/bot/start")
-        async def start_bot() -> Dict[str, str]:
-            """Start the trading bot"""
+        async def start_bot(start_config: BotStartConfig) -> BotStartResponse:
+            """Start the trading bot with full configuration"""
             if self.bot and self.bot.running:
                 raise HTTPException(status_code=400, detail="Bot is already running")
             
-            if not self.config:
-                raise HTTPException(status_code=503, detail="Configuration not loaded")
-            
             try:
-                self.bot = FastTradingBot(self.config)
+                # Save configuration to file for persistence
+                if not self.config_persistence.save_config(start_config):
+                    logger.warning("Failed to save configuration to file, but continuing with bot start")
+                
+                # Create a new configuration with the provided settings
+                config = OptimizedConfig()
+                
+                # Apply the start configuration
+                config.BINANCE_TESTNET = start_config.testnet
+                config.REQUIRE_BUY_CONSENT = start_config.require_buy_consent
+                config.REQUIRE_SELL_CONSENT = start_config.require_sell_consent
+                config.CONSENT_TIMEOUT_SECONDS = start_config.consent_timeout_seconds
+                config.SIMULATE_NEW_LISTINGS = start_config.simulate_new_listings
+                config.SIMULATION_INTERVAL_SECONDS = start_config.simulation_interval_seconds
+                config.ALLOCATION_PERCENTAGE = start_config.allocation_percentage
+                config.MAX_TRADES_PER_DAY = start_config.max_trades_per_day
+                config.PROFIT_TAKE_PERCENTAGE = start_config.profit_take_percentage
+                config.STOP_LOSS_PERCENTAGE = start_config.stop_loss_percentage
+                config.TRAILING_STOP_PERCENTAGE = start_config.trailing_stop_percentage
+                config.SCAN_INTERVAL_SECONDS = start_config.scan_interval_seconds
+                config.ENABLE_NOTIFICATIONS = start_config.enable_notifications
+                config.MINIMAL_LOGGING = start_config.minimal_logging
+                config.LOG_LEVEL = "DEBUG" if start_config.verbose else "INFO"
+                
+                # Set simulation and consent flags
+                config.SIMULATION_ENABLED = config.SIMULATE_NEW_LISTINGS and config.BINANCE_TESTNET
+                config.CONSENT_ENABLED = config.REQUIRE_BUY_CONSENT or config.REQUIRE_SELL_CONSENT
+                
+                # Set Telegram credentials if provided
+                if start_config.telegram_bot_token:
+                    config.TELEGRAM_BOT_TOKEN = start_config.telegram_bot_token
+                if start_config.telegram_chat_id:
+                    config.TELEGRAM_CHAT_ID = start_config.telegram_chat_id
+                
+                # Update the API's config reference
+                self.config = config
+                
+                # Create and start the bot
+                self.bot = FastTradingBot(config)
                 self.bot_task = asyncio.create_task(self.bot.run())
+                
+                # Log the configuration
+                logger.info(f"Bot started with configuration:")
+                logger.info(f"  Testnet: {config.BINANCE_TESTNET}")
+                logger.info(f"  Buy Consent: {config.REQUIRE_BUY_CONSENT}")
+                logger.info(f"  Sell Consent: {config.REQUIRE_SELL_CONSENT}")
+                logger.info(f"  Simulation: {config.SIMULATION_ENABLED}")
+                logger.info(f"  Notifications: {config.ENABLE_NOTIFICATIONS}")
+                logger.info(f"  Verbose: {start_config.verbose}")
                 
                 await self.websocket_manager.broadcast({
                     "type": "bot_started",
-                    "data": {"message": "Bot started successfully"}
+                    "data": {
+                        "message": "Bot started successfully",
+                        "config": {
+                            "testnet": config.BINANCE_TESTNET,
+                            "consent_enabled": config.CONSENT_ENABLED,
+                            "simulation_enabled": config.SIMULATION_ENABLED,
+                            "notifications_enabled": config.ENABLE_NOTIFICATIONS
+                        }
+                    }
                 })
                 
-                return {"message": "Bot started successfully"}
+                return BotStartResponse(
+                    message="Bot started successfully",
+                    config={
+                        "testnet": config.BINANCE_TESTNET,
+                        "consent_enabled": config.CONSENT_ENABLED,
+                        "simulation_enabled": config.SIMULATION_ENABLED,
+                        "notifications_enabled": config.ENABLE_NOTIFICATIONS
+                    }
+                )
             except Exception as e:
                 logger.error(f"Error starting bot: {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to start bot: {str(e)}")
@@ -592,6 +734,47 @@ class SnipperBotAPI:
             # If we can't send error message, connection is dead
             logger.info("WebSocket connection dead, stopping updates")
             return True
+
+
+class ConfigPersistence:
+    """Handles saving and loading bot configuration to/from file"""
+    
+    def __init__(self, config_file: str = "bot_config.json"):
+        self.config_file = config_file
+    
+    def save_config(self, config: BotStartConfig) -> bool:
+        """Save configuration to JSON file"""
+        try:
+            config_dict = config.dict()
+            with open(self.config_file, 'w') as f:
+                json.dump(config_dict, f, indent=2)
+            logger.info(f"Configuration saved to {self.config_file}")
+            return True
+        except Exception as e:
+            logger.error(f"Error saving configuration: {e}")
+            return False
+    
+    def load_config(self) -> Optional[BotStartConfig]:
+        """Load configuration from JSON file"""
+        try:
+            if not os.path.exists(self.config_file):
+                logger.info(f"Configuration file {self.config_file} not found, using defaults")
+                return None
+            
+            with open(self.config_file, 'r') as f:
+                config_dict = json.load(f)
+            
+            # Create config object with loaded data
+            config = BotStartConfig(**config_dict)
+            logger.info(f"Configuration loaded from {self.config_file}")
+            return config
+        except Exception as e:
+            logger.error(f"Error loading configuration: {e}")
+            return None
+    
+    def get_default_config(self) -> BotStartConfig:
+        """Get default configuration"""
+        return BotStartConfig()
 
 
 # Global API instance

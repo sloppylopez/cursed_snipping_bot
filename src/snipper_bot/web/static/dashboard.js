@@ -192,6 +192,7 @@ class SnipperBotDashboard {
         document.getElementById('panicBtn').addEventListener('click', () => this.panicSell());
         document.getElementById('configBtn').addEventListener('click', () => this.showConfigModal());
         document.getElementById('saveConfigBtn').addEventListener('click', () => this.saveConfig());
+        document.getElementById('startBotBtn').addEventListener('click', () => this.startBotWithConfig());
 
         setInterval(() => {
             if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
@@ -264,7 +265,8 @@ class SnipperBotDashboard {
                 this.loadPositions(),
                 this.loadTrades(),
                 this.loadListings(),
-                this.loadConfig()
+                this.loadConfig(),
+                this.loadBotConfig()
             ]);
         } catch (error) {
             console.error('Error loading initial data:', error);
@@ -359,6 +361,24 @@ class SnipperBotDashboard {
                 console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
             } else {
                 console.log(`⚠️ Error loading config: ${error.message}`);
+            }
+        }
+    }
+
+    async loadBotConfig() {
+        try {
+            const response = await fetch('/api/bot/config');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+            const config = await response.json();
+            this.updateBotConfigForm(config);
+        } catch (error) {
+            if (error.message.includes('HTTP 404')) {
+                console.log('⚠️ Bot config API not found - server may not be running');
+            } else if (error.message.includes('Failed to fetch')) {
+                console.log('⚠️ Cannot connect to server - check if web server is running on http://localhost:8000');
+            } else {
+                console.log(`⚠️ Error loading bot config: ${error.message}`);
             }
         }
     }
@@ -525,7 +545,35 @@ class SnipperBotDashboard {
 
     async startBot() {
         try {
-            const response = await fetch('/api/bot/start', { method: 'POST' });
+            // Use default configuration for simple start
+            const defaultConfig = {
+                testnet: true,
+                scan_interval_seconds: 3,
+                verbose: false,
+                minimal_logging: false,
+                require_buy_consent: true,
+                require_sell_consent: true,
+                consent_timeout_seconds: 60,
+                simulate_new_listings: false,
+                simulation_interval_seconds: 60,
+                allocation_percentage: 10.0,
+                max_trades_per_day: 10,
+                profit_take_percentage: 50.0,
+                stop_loss_percentage: 15.0,
+                trailing_stop_percentage: 20.0,
+                enable_notifications: false,
+                telegram_bot_token: null,
+                telegram_chat_id: null
+            };
+
+            const response = await fetch('/api/bot/start', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(defaultConfig)
+            });
+
             if (!response.ok) {
                 const error = await response.json();
                 throw new Error(error.detail || 'Failed to start bot');
@@ -533,6 +581,78 @@ class SnipperBotDashboard {
 
             const result = await response.json();
             this.showNotification(result.message, 'success');
+        } catch (error) {
+            this.showNotification(`Error starting bot: ${error.message}`, 'error');
+        }
+    }
+
+    async startBotWithConfig() {
+        try {
+            // Collect all configuration from the form
+            const config = {
+                // Basic Settings
+                testnet: document.getElementById('testnetMode').value === 'true',
+                scan_interval_seconds: parseInt(document.getElementById('scanIntervalSeconds').value),
+                verbose: document.getElementById('verboseLogging').checked,
+                minimal_logging: document.getElementById('minimalLogging').checked,
+                
+                // Consent Settings
+                require_buy_consent: document.getElementById('requireBuyConsent').checked,
+                require_sell_consent: document.getElementById('requireSellConsent').checked,
+                consent_timeout_seconds: parseInt(document.getElementById('consentTimeoutSeconds').value),
+                
+                // Simulation Settings
+                simulate_new_listings: document.getElementById('simulateNewListings').checked,
+                simulation_interval_seconds: parseInt(document.getElementById('simulationIntervalSeconds').value),
+                
+                // Trading Settings
+                allocation_percentage: parseFloat(document.getElementById('allocationPercentage').value),
+                max_trades_per_day: parseInt(document.getElementById('maxTradesPerDay').value),
+                profit_take_percentage: parseFloat(document.getElementById('profitTakePercentage').value),
+                stop_loss_percentage: parseFloat(document.getElementById('stopLossPercentage').value),
+                trailing_stop_percentage: parseFloat(document.getElementById('trailingStopPercentage').value),
+                
+                // Notification Settings
+                enable_notifications: document.getElementById('enableNotifications').checked,
+                telegram_bot_token: document.getElementById('telegramBotToken').value || null,
+                telegram_chat_id: document.getElementById('telegramChatId').value || null
+            };
+
+            console.log('Starting bot with configuration:', config);
+
+            const response = await fetch('/api/bot/start', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(config)
+            });
+
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.detail || 'Failed to start bot');
+            }
+
+            const result = await response.json();
+            
+            // Show detailed success message
+            let message = result.message;
+            if (result.config) {
+                message += `\n\nConfiguration:`;
+                message += `\n• Mode: ${result.config.testnet ? 'Testnet' : 'Live'}`;
+                message += `\n• Consent: ${result.config.consent_enabled ? 'Enabled' : 'Disabled'}`;
+                message += `\n• Simulation: ${result.config.simulation_enabled ? 'Enabled' : 'Disabled'}`;
+                message += `\n• Notifications: ${result.config.notifications_enabled ? 'Enabled' : 'Disabled'}`;
+            }
+            
+            this.showNotification(message, 'success');
+            
+            // Close the modal
+            const modal = bootstrap.Modal.getInstance(document.getElementById('configModal'));
+            if (modal) {
+                modal.hide();
+            }
+            
         } catch (error) {
             this.showNotification(`Error starting bot: ${error.message}`, 'error');
         }
@@ -594,6 +714,10 @@ class SnipperBotDashboard {
     showConfigModal() {
         const modal = new bootstrap.Modal(document.getElementById('configModal'));
         modal.show();
+        
+        // Load both configurations when modal opens
+        this.loadConfig();
+        this.loadBotConfig();
     }
 
     updateConfigForm(config) {
@@ -606,23 +730,73 @@ class SnipperBotDashboard {
         document.getElementById('minimalLogging').checked = config.minimal_logging;
     }
 
+    updateBotConfigForm(config) {
+        // Basic Settings
+        document.getElementById('testnetMode').value = config.testnet.toString();
+        document.getElementById('scanIntervalSeconds').value = config.scan_interval_seconds;
+        document.getElementById('verboseLogging').checked = config.verbose;
+        document.getElementById('minimalLogging').checked = config.minimal_logging;
+        
+        // Consent Settings
+        document.getElementById('requireBuyConsent').checked = config.require_buy_consent;
+        document.getElementById('requireSellConsent').checked = config.require_sell_consent;
+        document.getElementById('consentTimeoutSeconds').value = config.consent_timeout_seconds;
+        
+        // Simulation Settings
+        document.getElementById('simulateNewListings').checked = config.simulate_new_listings;
+        document.getElementById('simulationIntervalSeconds').value = config.simulation_interval_seconds;
+        
+        // Trading Settings
+        document.getElementById('allocationPercentage').value = config.allocation_percentage;
+        document.getElementById('maxTradesPerDay').value = config.max_trades_per_day;
+        document.getElementById('profitTakePercentage').value = config.profit_take_percentage;
+        document.getElementById('stopLossPercentage').value = config.stop_loss_percentage;
+        document.getElementById('trailingStopPercentage').value = config.trailing_stop_percentage;
+        
+        // Notification Settings
+        document.getElementById('enableNotifications').checked = config.enable_notifications;
+        document.getElementById('telegramBotToken').value = config.telegram_bot_token || '';
+        document.getElementById('telegramChatId').value = config.telegram_chat_id || '';
+    }
+
     async saveConfig() {
         try {
+            // Collect all configuration from the form (same as startBotWithConfig)
             const config = {
+                // Basic Settings
+                testnet: document.getElementById('testnetMode').value === 'true',
+                scan_interval_seconds: parseInt(document.getElementById('scanIntervalSeconds').value),
+                verbose: document.getElementById('verboseLogging').checked,
+                minimal_logging: document.getElementById('minimalLogging').checked,
+                
+                // Consent Settings
+                require_buy_consent: document.getElementById('requireBuyConsent').checked,
+                require_sell_consent: document.getElementById('requireSellConsent').checked,
+                consent_timeout_seconds: parseInt(document.getElementById('consentTimeoutSeconds').value),
+                
+                // Simulation Settings
+                simulate_new_listings: document.getElementById('simulateNewListings').checked,
+                simulation_interval_seconds: parseInt(document.getElementById('simulationIntervalSeconds').value),
+                
+                // Trading Settings
                 allocation_percentage: parseFloat(document.getElementById('allocationPercentage').value),
                 max_trades_per_day: parseInt(document.getElementById('maxTradesPerDay').value),
                 profit_take_percentage: parseFloat(document.getElementById('profitTakePercentage').value),
                 stop_loss_percentage: parseFloat(document.getElementById('stopLossPercentage').value),
                 trailing_stop_percentage: parseFloat(document.getElementById('trailingStopPercentage').value),
-                scan_interval_seconds: parseInt(document.getElementById('scanIntervalSeconds').value),
-                minimal_logging: document.getElementById('minimalLogging').checked,
-                binance_testnet: true // This would come from current config
+                
+                // Notification Settings
+                enable_notifications: document.getElementById('enableNotifications').checked,
+                telegram_bot_token: document.getElementById('telegramBotToken').value || null,
+                telegram_chat_id: document.getElementById('telegramChatId').value || null
             };
 
-            const response = await fetch('/api/config', {
+            console.log('Saving configuration:', config);
+
+            const response = await fetch('/api/bot/config/save', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
                 },
                 body: JSON.stringify(config)
             });

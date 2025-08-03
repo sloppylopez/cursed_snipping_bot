@@ -25,6 +25,8 @@ Examples:
   python web_server.py                          # Run on localhost:8000
   python web_server.py --host 0.0.0.0 --port 8080  # Run on all interfaces
   python web_server.py --testnet                # Use testnet configuration
+  python web_server.py --testnet --notifications  # With Telegram notifications
+  python web_server.py --testnet --simulate-new-listings  # With simulation and consent
         """
     )
     
@@ -48,6 +50,22 @@ Examples:
                        help='Enable Telegram notifications (default: auto-detect)')
     parser.add_argument('--no-notifications', action='store_true', 
                        help='Disable Telegram notifications')
+    
+    # Consent configuration
+    parser.add_argument('--require-buy-consent', action='store_true', 
+                       help='Require user consent before executing buy trades')
+    parser.add_argument('--require-sell-consent', action='store_true', 
+                       help='Require user consent before executing sell trades')
+    parser.add_argument('--consent-timeout', type=int, default=60, 
+                       help='Consent request timeout in seconds (default: 60)')
+    
+    # Simulation arguments for testing
+    parser.add_argument("--simulate-new-listings", action="store_true",
+                       help="Simulate new listings for testing (testnet only)")
+    parser.add_argument("--simulation-interval", type=int, default=60,
+                       help="Simulation interval in seconds (default: 60)")
+    parser.add_argument("--simulation-symbols", default="TESTUSDC,DEMOUSDC,FAKEUSDC,MOONUSDC,ROCKETUSDC,DOGEUSDC,SHIBUSDC",
+                       help="Comma-separated list of symbols to simulate")
     
     return parser.parse_args()
 
@@ -73,6 +91,26 @@ def create_config_from_args(args):
         config.ENABLE_NOTIFICATIONS = True
     elif args.no_notifications:
         config.ENABLE_NOTIFICATIONS = False
+    
+    # Simulation settings
+    config.SIMULATE_NEW_LISTINGS = args.simulate_new_listings
+    config.SIMULATION_INTERVAL_SECONDS = args.simulation_interval
+    config.SIMULATION_SYMBOLS = args.simulation_symbols.split(',')
+    config.SIMULATION_ENABLED = config.SIMULATE_NEW_LISTINGS and config.BINANCE_TESTNET
+    
+    # Consent configuration
+    if args.require_buy_consent:
+        config.REQUIRE_BUY_CONSENT = True
+    if args.require_sell_consent:
+        config.REQUIRE_SELL_CONSENT = True
+    
+    # Auto-enable consent when simulation is enabled (for testing)
+    if config.SIMULATION_ENABLED:
+        config.REQUIRE_BUY_CONSENT = True
+        config.REQUIRE_SELL_CONSENT = True
+    
+    config.CONSENT_TIMEOUT_SECONDS = args.consent_timeout
+    config.CONSENT_ENABLED = config.REQUIRE_BUY_CONSENT or config.REQUIRE_SELL_CONSENT
     
     return config
 

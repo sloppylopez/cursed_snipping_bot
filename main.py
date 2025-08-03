@@ -160,19 +160,25 @@ def create_config_from_args(args):
     elif args.no_notifications:
         config.ENABLE_NOTIFICATIONS = False
     
-    # Consent configuration
-    if args.require_buy_consent:
-        config.REQUIRE_BUY_CONSENT = True
-    if args.require_sell_consent:
-        config.REQUIRE_SELL_CONSENT = True
-    config.CONSENT_TIMEOUT_SECONDS = args.consent_timeout
-    config.CONSENT_ENABLED = config.REQUIRE_BUY_CONSENT or config.REQUIRE_SELL_CONSENT
-    
     # Simulation settings
     config.SIMULATE_NEW_LISTINGS = args.simulate_new_listings
     config.SIMULATION_INTERVAL_SECONDS = args.simulation_interval
     config.SIMULATION_SYMBOLS = args.simulation_symbols.split(',')
     config.SIMULATION_ENABLED = config.SIMULATE_NEW_LISTINGS and config.BINANCE_TESTNET
+    
+    # Consent configuration
+    if args.require_buy_consent:
+        config.REQUIRE_BUY_CONSENT = True
+    if args.require_sell_consent:
+        config.REQUIRE_SELL_CONSENT = True
+    
+    # Auto-enable consent when simulation is enabled (for testing)
+    if config.SIMULATION_ENABLED:
+        config.REQUIRE_BUY_CONSENT = True
+        config.REQUIRE_SELL_CONSENT = True
+    
+    config.CONSENT_TIMEOUT_SECONDS = args.consent_timeout
+    config.CONSENT_ENABLED = config.REQUIRE_BUY_CONSENT or config.REQUIRE_SELL_CONSENT
     
     return config
 

@@ -1,0 +1,19 @@
+{
+  "testnet": true,
+  "require_buy_consent": true,
+  "require_sell_consent": true,
+  "consent_timeout_seconds": 60,
+  "simulate_new_listings": true,
+  "simulation_interval_seconds": 10,
+  "allocation_percentage": 10.0,
+  "max_trades_per_day": 10,
+  "profit_take_percentage": 50.0,
+  "stop_loss_percentage": 15.0,
+  "trailing_stop_percentage": 20.0,
+  "scan_interval_seconds": 3,
+  "enable_notifications": true,
+  "telegram_bot_token": "your_bot_token_here",
+  "telegram_chat_id": "your_chat_id_here",
+  "verbose": false,
+  "minimal_logging": false
+} 
