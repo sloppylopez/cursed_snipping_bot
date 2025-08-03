@@ -171,12 +171,16 @@ class FastTradingStrategy:
             
             if not current_price:
                 self._handle_trade_error("price retrieval", symbol, Exception("Could not get price - symbol may not exist on exchange"))
+                # Update database with error status
+                self.db.update_listing_error_status(symbol, "PRICE_RETRIEVAL_FAILED", "Could not get price - symbol may not exist on exchange")
                 return None
             
             # Calculate quantity based on position size
             quantity = await self.calculate_position_size(symbol, current_price)
             if quantity <= 0:
                 self._handle_trade_error("position size calculation", symbol, Exception("Invalid position size - insufficient balance or invalid price"))
+                # Update database with error status
+                self.db.update_listing_error_status(symbol, "INSUFFICIENT_BALANCE", "Invalid position size - insufficient balance or invalid price")
                 return None
             
             # Check for consent if required
@@ -291,10 +295,14 @@ class FastTradingStrategy:
                 return order
             else:
                 self._handle_trade_error("placing BUY order", symbol, Exception("Order placement failed - symbol may not exist or insufficient balance"))
+                # Update database with error status
+                self.db.update_listing_error_status(symbol, "ORDER_PLACEMENT_FAILED", "Order placement failed - symbol may not exist or insufficient balance")
                 return None
                 
         except Exception as e:
             self._handle_trade_error("executing BUY order", symbol, e)
+            # Update database with error status
+            self.db.update_listing_error_status(symbol, "TRADE_EXECUTION_ERROR", f"Error executing BUY order: {str(e)}")
             return None
     
     def record_trade_sync(self, symbol: str, side: str, quantity: float, price: float, listing_data: Dict) -> int:
@@ -390,6 +398,8 @@ class FastTradingStrategy:
             current_price = await self.client.get_symbol_price(symbol)
             if not current_price:
                 self._handle_trade_error("price monitoring", symbol, Exception("Could not get price during monitoring - position may need manual attention"))
+                # Update database with error status for the listing
+                self.db.update_listing_error_status(symbol, "MONITORING_ERROR", "Could not get price during monitoring - position may need manual attention")
                 return
             
             entry_price = position['entry_price']
@@ -431,6 +441,8 @@ class FastTradingStrategy:
             logger.error(f"  Current price: {current_price if 'current_price' in locals() else 'Not available'}")
             
             self._handle_trade_error("monitoring position", symbol, e)
+            # Update database with error status for the listing
+            self.db.update_listing_error_status(symbol, "MONITORING_ERROR", f"Error monitoring position: {str(e)}")
     
     async def execute_smart_profit_taking(self, symbol: str, current_price: float, price_change_pct: float, peak_change_pct: float):
         """Execute smart profit taking strategy"""
@@ -667,16 +679,42 @@ class FastTradingStrategy:
                 if symbol in ['TESTUSDC', 'FAKEUSDC']:
                     logger.warning(f"   ❌ {symbol} cannot get price from Binance - skipping trade and Telegram notification")
                     price_validation_passed = False
+                    # Update database with error status
+                    self.db.update_listing_error_status(symbol, "PRICE_UNAVAILABLE", f"Symbol {symbol} not available on Binance")
                 else:
                     # Try to get real price from Binance for real testnet tokens
                     real_price = await self.client.get_symbol_price(symbol)
                     if not real_price:
                         logger.warning(f"   ❌ Cannot get price for {symbol} from Binance - skipping trade and Telegram notification")
                         price_validation_passed = False
+                        # Update database with error status
+                        self.db.update_listing_error_status(symbol, "PRICE_RETRIEVAL_FAILED", f"Failed to get price for {symbol} from Binance API")
                     else:
                         logger.info(f"   ✅ Validated {symbol} price from Binance: ${real_price:.4f}")
                         # Update the listing data with real price
                         listing_data['initial_price'] = real_price
+                        # Clear any previous error status since price is now available
+                        self.db.clear_listing_error_status(symbol)
+            
+            # For real listings, also validate price availability
+            if not is_simulated:
+                try:
+                    # Try to get current price from Binance to validate the listing is tradeable
+                    current_price = await self.client.get_symbol_price(symbol)
+                    if not current_price:
+                        logger.warning(f"   ❌ Cannot get price for {symbol} from Binance - listing may not be tradeable")
+                        # Update database with error status
+                        self.db.update_listing_error_status(symbol, "PRICE_RETRIEVAL_FAILED", f"Failed to get price for {symbol} from Binance API")
+                        price_validation_passed = False
+                    else:
+                        logger.info(f"   ✅ Validated {symbol} price from Binance: ${current_price:.4f}")
+                        # Clear any previous error status since price is now available
+                        self.db.clear_listing_error_status(symbol)
+                except Exception as e:
+                    logger.warning(f"   ❌ Error validating price for {symbol}: {e}")
+                    # Update database with error status
+                    self.db.update_listing_error_status(symbol, "API_ERROR", f"Error validating price: {str(e)}")
+                    price_validation_passed = False
             
             # Send Telegram notification for new listing (only if price validation passed)
             if self.bot and price_validation_passed:

@@ -25,9 +25,22 @@ class TradeDatabase:
                     initial_price REAL,
                     volume_24h REAL,
                     market_cap REAL,
-                    status TEXT DEFAULT 'detected'
+                    status TEXT DEFAULT 'detected',
+                    error_status TEXT DEFAULT NULL,
+                    error_message TEXT DEFAULT NULL,
+                    last_error_time TIMESTAMP DEFAULT NULL
                 )
             ''')
+            
+            # Check if error_status column exists, if not add it
+            cursor.execute("PRAGMA table_info(new_listings)")
+            columns = [column[1] for column in cursor.fetchall()]
+            
+            if 'error_status' not in columns:
+                cursor.execute('ALTER TABLE new_listings ADD COLUMN error_status TEXT DEFAULT NULL')
+                cursor.execute('ALTER TABLE new_listings ADD COLUMN error_message TEXT DEFAULT NULL')
+                cursor.execute('ALTER TABLE new_listings ADD COLUMN last_error_time TIMESTAMP DEFAULT NULL')
+                logger.info("Added error tracking columns to new_listings table")
             
             # Table for tracking trades
             cursor.execute('''
@@ -203,6 +216,36 @@ class TradeDatabase:
         except Exception as e:
             logger.error(f"Error getting recent listings: {e}")
             return []
+    
+    def update_listing_error_status(self, symbol: str, error_status: str, error_message: str = None):
+        """Update error status for a listing"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    UPDATE new_listings 
+                    SET error_status = ?, error_message = ?, last_error_time = ?
+                    WHERE symbol = ?
+                ''', (error_status, error_message, datetime.now(), symbol))
+                conn.commit()
+                logger.info(f"Updated error status for {symbol}: {error_status}")
+        except Exception as e:
+            logger.error(f"Error updating listing error status for {symbol}: {e}")
+    
+    def clear_listing_error_status(self, symbol: str):
+        """Clear error status for a listing (when it becomes available again)"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    UPDATE new_listings 
+                    SET error_status = NULL, error_message = NULL, last_error_time = NULL
+                    WHERE symbol = ?
+                ''', (symbol,))
+                conn.commit()
+                logger.info(f"Cleared error status for {symbol}")
+        except Exception as e:
+            logger.error(f"Error clearing listing error status for {symbol}: {e}")
     
     def is_symbol_traded(self, symbol: str) -> bool:
         """Check if a symbol has been traded before"""

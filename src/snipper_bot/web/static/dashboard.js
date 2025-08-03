@@ -541,18 +541,27 @@ class SnipperBotDashboard {
             return;
         }
 
-        container.innerHTML = listings.map(listing => `
-            <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary">
-                <div>
-                    <strong class="text-white">${listing.symbol}</strong>
-                    <small class="text-light d-block">${this.formatDateTime(listing.listing_time)}</small>
+        container.innerHTML = listings.map(listing => {
+            const hasError = listing.error_status && listing.error_status !== null;
+            const errorClass = hasError ? 'border-warning listing-error' : '';
+            const errorIcon = hasError ? '<i class="fas fa-exclamation-triangle text-warning me-2"></i>' : '';
+            const errorTooltip = hasError ? `title="Error: ${listing.error_message || listing.error_status}"` : '';
+            const tooltipClass = hasError ? 'error-tooltip' : '';
+            
+            return `
+                <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary ${errorClass} ${tooltipClass}" ${errorTooltip}>
+                    <div>
+                        ${errorIcon}<strong class="text-white">${listing.symbol}</strong>
+                        <small class="text-light d-block">${this.formatDateTime(listing.listing_time)}</small>
+                        ${hasError ? `<small class="text-warning d-block"><i class="fas fa-exclamation-circle"></i> ${listing.error_status}</small>` : ''}
+                    </div>
+                    <div class="text-end">
+                        <div class="text-white">$${listing.initial_price ? listing.initial_price.toFixed(6) : 'N/A'}</div>
+                        <small class="${hasError ? 'text-warning' : 'text-success'}">${hasError ? 'Error' : listing.status}</small>
+                    </div>
                 </div>
-                <div class="text-end">
-                    <div class="text-white">$${listing.initial_price ? listing.initial_price.toFixed(6) : 'N/A'}</div>
-                    <small class="text-success">${listing.status}</small>
-                </div>
-            </div>
-        `).join('');
+            `;
+        }).join('');
     }
 
     showPositionsError() {
