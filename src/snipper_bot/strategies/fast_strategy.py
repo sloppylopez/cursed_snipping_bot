@@ -47,6 +47,32 @@ class FastTradingStrategy:
                     return None
             return wrapper
         return decorator
+    
+    def _passes_volume_check(self, symbol: str, listing_data: Dict) -> bool:
+        """
+        Check if the listing passes volume requirements.
+        
+        Args:
+            symbol: The trading symbol
+            listing_data: Dictionary containing listing information
+            
+        Returns:
+            bool: True if volume check passes, False otherwise
+        """
+        volume_24h = listing_data.get('volume_24h', 0)
+        is_simulated = listing_data.get('simulated', False)
+        
+        # Skip volume check for simulated listings (they have 0 volume by design)
+        if is_simulated:
+            logger.info(f"🎭 Skipping volume check for simulated listing: {symbol}")
+            return True
+        
+        # Check volume threshold for real listings
+        if not self.config.MINIMAL_LOGGING and volume_24h < self.config.MIN_VOLUME_24H:
+            logger.info(f"Volume too low: ${volume_24h:.0f} < ${self.config.MIN_VOLUME_24H}")
+            return False
+        
+        return True
         
     async def evaluate_new_listing(self, symbol: str, listing_data: Dict) -> bool:
         """Fast evaluation of new listing with minimal checks"""
@@ -72,15 +98,8 @@ class FastTradingStrategy:
                     logger.warning(f"Insufficient USDC balance: ${usdc_balance:.2f}")
                 return False
             
-            # Volume check - always skip for simulated listings
-            volume_24h = listing_data.get('volume_24h', 0)
-            is_simulated = listing_data.get('simulated', False)
-            
-            # Skip volume check for simulated listings (they have 0 volume by design)
-            if is_simulated:
-                logger.info(f"🎭 Skipping volume check for simulated listing: {symbol}")
-            elif not self.config.MINIMAL_LOGGING and volume_24h < self.config.MIN_VOLUME_24H:
-                logger.info(f"Volume too low: ${volume_24h:.0f} < ${self.config.MIN_VOLUME_24H}")
+            # Volume check (including skip for simulated listings)
+            if not self._passes_volume_check(symbol, listing_data):
                 return False
             
             return True
@@ -107,6 +126,11 @@ class FastTradingStrategy:
             
             # Calculate quantity
             quantity = position_size / current_price
+            
+            # Fetch step size and round quantity to proper precision
+            step_size = await self.client.get_symbol_step_size(symbol)
+            if step_size > 0:
+                quantity = (quantity // step_size) * step_size
             
             return quantity
             

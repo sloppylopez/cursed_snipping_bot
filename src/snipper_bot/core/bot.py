@@ -37,10 +37,10 @@ class FastTradingBot:
     def signal_handler(self, signum, frame):
         """Handle shutdown signals"""
         if not self.running:
-            # Already shutting down, force exit
-            logger.warning("Multiple shutdown signals received, forcing exit...")
-            import os
-            os._exit(1)
+            # Already shutting down, exit gracefully
+            logger.warning("Multiple shutdown signals received, exiting gracefully...")
+            import sys
+            sys.exit(1)
         
         logger.info("Shutdown signal received. Closing bot gracefully...")
         self.running = False

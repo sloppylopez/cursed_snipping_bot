@@ -45,6 +45,11 @@ class OptimizedConfig:
         self.PARALLEL_API_CALLS = int(os.getenv('PARALLEL_API_CALLS', '5'))  # Parallel API calls
         self.API_RATE_LIMIT_DELAY = float(os.getenv('API_RATE_LIMIT_DELAY', '0.1'))  # 100ms between calls
         
+        # Rate Limiting Configuration
+        self.BINANCE_API_RATE_LIMIT = int(os.getenv('BINANCE_API_RATE_LIMIT', '1200'))  # Binance limit per minute
+        self.BINANCE_API_RATE_LIMIT_WARNING = int(os.getenv('BINANCE_API_RATE_LIMIT_WARNING', '1000'))  # Warning threshold
+        self.BINANCE_API_RATE_LIMIT_WINDOW = int(os.getenv('BINANCE_API_RATE_LIMIT_WINDOW', '60'))  # 60 seconds window
+        
         # Trading Configuration (Optimized for Speed)
         self.TRADING_PAIR = 'USDC'
         self.ALLOCATION_PERCENTAGE = float(os.getenv('ALLOCATION_PERCENTAGE', '10'))

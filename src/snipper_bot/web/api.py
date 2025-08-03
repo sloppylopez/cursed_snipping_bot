@@ -192,20 +192,7 @@ class SnipperBotAPI:
                                 }
                             }))
                     except Exception as update_error:
-                        logger.error(f"Error sending WebSocket update: {update_error}")
-                        # If it's a connection error, break the loop instead of trying to send more
-                        if "close message has been sent" in str(update_error) or "Connection closed" in str(update_error):
-                            logger.info("WebSocket connection closed, stopping updates")
-                            break
-                        # Only try to send error status if connection seems alive
-                        try:
-                            await websocket.send_text(json.dumps({
-                                "type": "error",
-                                "message": "Error updating dashboard data"
-                            }))
-                        except:
-                            # If we can't send error message, connection is dead
-                            logger.info("WebSocket connection dead, stopping updates")
+                        if await self._handle_websocket_error(websocket, update_error):
                             break
                     
                     await asyncio.sleep(5)  # Update every 5 seconds
@@ -575,6 +562,36 @@ class SnipperBotAPI:
         self.config = config
         self.db = TradeDatabase(config.DATABASE_FILE)
         logger.info("Configuration and database loaded for web interface")
+    
+    async def _handle_websocket_error(self, websocket: WebSocket, error: Exception) -> bool:
+        """
+        Handle WebSocket errors and determine if the connection should be closed.
+        
+        Args:
+            websocket: The WebSocket connection
+            error: The exception that occurred
+            
+        Returns:
+            bool: True if the connection should be closed, False otherwise
+        """
+        logger.error(f"Error sending WebSocket update: {error}")
+        
+        # Check if it's a connection error that indicates the connection is closed
+        if "close message has been sent" in str(error) or "Connection closed" in str(error):
+            logger.info("WebSocket connection closed, stopping updates")
+            return True
+        
+        # Try to send error status if connection seems alive
+        try:
+            await websocket.send_text(json.dumps({
+                "type": "error",
+                "message": "Error updating dashboard data"
+            }))
+            return False  # Connection is still alive, continue updates
+        except Exception:
+            # If we can't send error message, connection is dead
+            logger.info("WebSocket connection dead, stopping updates")
+            return True
 
 
 # Global API instance

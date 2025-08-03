@@ -148,13 +148,13 @@ class FastBinanceClient:
         current_time = time.time()
         
         # Reset counter every minute
-        if current_time - self.minute_start >= 60:
+        if current_time - self.minute_start >= self.config.BINANCE_API_RATE_LIMIT_WINDOW:
             self.api_calls_this_minute = 0
             self.minute_start = current_time
         
         # Check if we're approaching limits
-        if self.api_calls_this_minute >= 1000:  # Binance limit is 1200 per minute
-            sleep_time = 60 - (current_time - self.minute_start)
+        if self.api_calls_this_minute >= self.config.BINANCE_API_RATE_LIMIT_WARNING:
+            sleep_time = self.config.BINANCE_API_RATE_LIMIT_WINDOW - (current_time - self.minute_start)
             if sleep_time > 0:
                 await asyncio.sleep(sleep_time)
                 self.api_calls_this_minute = 0
@@ -228,6 +228,26 @@ class FastBinanceClient:
         except Exception as e:
             logger.error(f"Error getting balance for {asset}: {e}")
             return None
+    
+    async def get_symbol_step_size(self, symbol: str) -> float:
+        """Get the step size (minimum quantity increment) for a symbol"""
+        await self.rate_limit_check()
+        try:
+            exchange_info = self.client.get_exchange_info()
+            for symbol_info in exchange_info.get('symbols', []):
+                if symbol_info['symbol'] == symbol:
+                    # Find the LOT_SIZE filter which contains step size
+                    for filter_info in symbol_info.get('filters', []):
+                        if filter_info['filterType'] == 'LOT_SIZE':
+                            return float(filter_info['stepSize'])
+                    break
+            return 0.0  # Default if not found
+        except BinanceAPIException as e:
+            logger.error(f"Error getting step size for {symbol}: {e}")
+            return 0.0
+        except Exception as e:
+            logger.error(f"Error getting step size for {symbol}: {e}")
+            return 0.0
     
     async def place_market_order(self, symbol: str, side: str, quantity: float) -> Optional[Dict]:
         """Place a market order with minimal logging for speed"""

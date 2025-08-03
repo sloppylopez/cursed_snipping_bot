@@ -53,9 +53,7 @@ class SnipperBotDashboard {
             this.uptimeInterval = setInterval(() => {
                 this.uptimeSeconds++;
                 render();
-                console.log(`Uptime: ${this.uptimeSeconds}`);
             }, 1000);
-            console.log('⏰ Uptime counter started');
         };
 
         this.pauseUptime = () => {
@@ -63,19 +61,16 @@ class SnipperBotDashboard {
                 clearInterval(this.uptimeInterval);
                 this.uptimeInterval = null;
             }
-            console.log('⏸️ Uptime counter paused');
         };
 
         this.resetUptime = () => {
             this.pauseUptime();
             this.uptimeSeconds = 0;
             render();
-            console.log('🔄 Uptime counter reset');
         };
 
         // Initial render (show 00:00:00)
         render();
-        console.log('✅ Uptime counter initialized (ready to start with bot)');
         
         // For testing: add manual controls to window
         window.uptimeTest = {
