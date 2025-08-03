@@ -1007,8 +1007,9 @@ class SnipperBotDashboard {
             saveButton.onclick = async () => {
                 const percentage = parseFloat(percentageInput.value);
                 
-                // If no percentage entered, use default (global config)
-                const finalPercentage = isNaN(percentage) ? defaultPercentage : percentage;
+                // Determine if we're using default or custom percentage
+                const isUsingDefault = isNaN(percentage) || percentageInput.value.trim() === '';
+                const finalPercentage = isUsingDefault ? defaultPercentage : percentage;
                 
                 // Validate percentage
                 if (finalPercentage <= 0 || finalPercentage > 100) {
@@ -1028,7 +1029,7 @@ class SnipperBotDashboard {
                         },
                         body: JSON.stringify({
                             stop_loss_percentage: finalPercentage,
-                            use_default: isNaN(percentage) // Flag to indicate if using default
+                            use_default: isUsingDefault // Flag to indicate if using default
                         })
                     });
 
@@ -1051,6 +1052,49 @@ class SnipperBotDashboard {
                     // Restore button state
                     saveButton.innerHTML = originalText;
                     saveButton.disabled = false;
+                }
+            };
+
+            // Handle use default config button
+            const useDefaultButton = document.getElementById('useDefaultStopLoss');
+            const originalDefaultText = useDefaultButton.innerHTML;
+            
+            useDefaultButton.onclick = async () => {
+                // Show loading state
+                useDefaultButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Setting Default...';
+                useDefaultButton.disabled = true;
+
+                try {
+                    const response = await fetch(`/api/position/stop-loss/${symbol}`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            stop_loss_percentage: defaultPercentage,
+                            use_default: true // Flag to indicate using default config
+                        })
+                    });
+
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.detail || 'Failed to set default stop loss');
+                    }
+
+                    const result = await response.json();
+                    this.showNotification(`Default stop loss (${defaultPercentage}%) applied to ${symbol}`, 'success');
+                    
+                    // Close modal
+                    modal.hide();
+                    
+                    // Reload positions to reflect the change
+                    this.loadPositions();
+                } catch (error) {
+                    this.showNotification(`Error setting default stop loss: ${error.message}`, 'error');
+                } finally {
+                    // Restore button state
+                    useDefaultButton.innerHTML = originalDefaultText;
+                    useDefaultButton.disabled = false;
                 }
             };
 

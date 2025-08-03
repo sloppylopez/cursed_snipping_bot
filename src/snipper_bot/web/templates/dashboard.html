@@ -751,7 +751,7 @@
     <!-- Stop Loss Modal -->
     <div class="modal fade" id="stopLossModal" tabindex="-1" aria-labelledby="stopLossModalLabel" aria-hidden="true">
         <div class="modal-dialog">
-            <div class="modal-content">
+            <div class="modal-content bg-dark">
                 <div class="modal-header">
                     <h5 class="modal-title" id="stopLossModalLabel">
                         <i class="fas fa-shield-alt text-warning"></i> Set Stop Loss
@@ -798,6 +798,9 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-info" id="useDefaultStopLoss">
+                        <i class="fas fa-cog"></i> Use Default Config
+                    </button>
                     <button type="button" class="btn btn-warning" id="saveStopLoss">
                         <i class="fas fa-save"></i> Set Stop Loss
                     </button>
