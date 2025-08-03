@@ -33,8 +33,8 @@ def test_database_cleaning():
     db.add_new_listing("TEST2", "TEST2", "USDT", 2.0, 2000.0, 2000000.0)
     
     # Add some trades
-    db.record_trade("TEST1", "BUY", 100.0, 1.0, 100.0)
-    db.record_trade("TEST2", "SELL", 50.0, 2.0, 100.0)
+    db.record_trade("TEST1", "BUY", 100.0, 1.0, 100.0, environment="testnet")
+    db.record_trade("TEST2", "SELL", 50.0, 2.0, 100.0, environment="testnet")
     
     print("✅ Demo data added")
     
@@ -85,7 +85,7 @@ async def test_api_clean_database():
     
     print("📊 Adding demo data for API test...")
     db.add_new_listing("API_TEST1", "API_TEST1", "USDT", 1.0, 1000.0, 1000000.0)
-    db.record_trade("API_TEST1", "BUY", 100.0, 1.0, 100.0)
+    db.record_trade("API_TEST1", "BUY", 100.0, 1.0, 100.0, environment="testnet")
     print("✅ Demo data added")
     
     # Test the API endpoint

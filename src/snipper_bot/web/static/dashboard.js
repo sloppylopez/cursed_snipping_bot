@@ -306,7 +306,16 @@ class SnipperBotDashboard {
 
     async loadTrades() {
         try {
-            const response = await fetch('/api/trades?limit=20');
+            // Get current environment from bot status
+            const statusResponse = await fetch('/api/status');
+            let environment = 'testnet'; // default
+            
+            if (statusResponse.ok) {
+                const status = await statusResponse.json();
+                environment = status.mode.toLowerCase();
+            }
+            
+            const response = await fetch(`/api/trades?limit=20&environment=${environment}`);
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
             const trades = await response.json();

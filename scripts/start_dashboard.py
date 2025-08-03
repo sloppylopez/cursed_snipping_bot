@@ -81,12 +81,12 @@ def setup_demo_data():
         # BTC trades
         btc_quantity = 0.001
         btc_total = btc_quantity * btc_price
-        db.record_trade(btc_symbol, "BUY", btc_quantity, btc_price, btc_total, btc_listing_id)
+        db.record_trade(btc_symbol, "BUY", btc_quantity, btc_price, btc_total, btc_listing_id, environment="testnet")
         
         # ETH trades
         eth_quantity = 0.5
         eth_total = eth_quantity * eth_price
-        db.record_trade(eth_symbol, "BUY", eth_quantity, eth_price, eth_total, eth_listing_id)
+        db.record_trade(eth_symbol, "BUY", eth_quantity, eth_price, eth_total, eth_listing_id, environment="testnet")
         
         # Closed trade with profit
         btc_sell_price = btc_price * 1.05
@@ -94,7 +94,7 @@ def setup_demo_data():
         btc_sell_total = btc_sell_quantity * btc_sell_price
         btc_profit = btc_sell_total - (btc_sell_quantity * btc_price)
         
-        trade_id = db.record_trade(btc_symbol, "SELL", btc_sell_quantity, btc_sell_price, btc_sell_total, btc_listing_id)
+        trade_id = db.record_trade(btc_symbol, "SELL", btc_sell_quantity, btc_sell_price, btc_sell_total, btc_listing_id, environment="testnet")
         db.update_trade_status(trade_id, "closed", btc_sell_price, btc_profit)
         
         print("  ✅ Demo data created successfully!")

@@ -315,7 +315,8 @@ class FastTradingStrategy:
             if is_simulated:
                 logger.info(f"🎭 Recording simulated trade for {symbol} (no listing entry)")
                 # Record trade without listing_id for simulated trades
-                trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, None)
+                environment = "testnet" if self.config.BINANCE_TESTNET else "live"
+                trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, None, environment=environment)
                 logger.info(f"📝 Recorded simulated trade {trade_id} for {symbol}")
                 return trade_id
             
@@ -348,7 +349,8 @@ class FastTradingStrategy:
                     initial_price=price
                 )
             
-            trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, listing_id)
+            environment = "testnet" if self.config.BINANCE_TESTNET else "live"
+            trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, listing_id, environment=environment)
             logger.info(f"📝 Recorded trade {trade_id} for {symbol} (listing_id: {listing_id})")
             
             # Notify WebSocket clients of new trade
@@ -390,7 +392,8 @@ class FastTradingStrategy:
             # For simulated trades, don't create listings in database
             if is_simulated:
                 logger.info(f"🎭 Recording simulated SELL trade for {symbol}")
-                trade_id = self.db.record_trade(symbol, 'SELL', quantity, price, total_cost, None, profit_loss)
+                environment = "testnet" if self.config.BINANCE_TESTNET else "live"
+                trade_id = self.db.record_trade(symbol, 'SELL', quantity, price, total_cost, None, profit_loss, environment=environment)
                 logger.info(f"📝 Recorded simulated SELL trade {trade_id} for {symbol} with P&L: ${profit_loss:.2f}")
                 return trade_id
             
@@ -414,7 +417,8 @@ class FastTradingStrategy:
                     logger.error(f"Error getting/creating listing for SELL {symbol}: {e}")
                     listing_id = None
             
-            trade_id = self.db.record_trade(symbol, 'SELL', quantity, price, total_cost, listing_id, profit_loss)
+            environment = "testnet" if self.config.BINANCE_TESTNET else "live"
+            trade_id = self.db.record_trade(symbol, 'SELL', quantity, price, total_cost, listing_id, profit_loss, environment=environment)
             logger.info(f"📝 Recorded SELL trade {trade_id} for {symbol} with P&L: ${profit_loss:.2f} (listing_id: {listing_id})")
             
             # Notify WebSocket clients of new SELL trade

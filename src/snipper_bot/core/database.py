@@ -57,9 +57,18 @@ class TradeDatabase:
                     close_price REAL,
                     close_time TIMESTAMP,
                     listing_id INTEGER,
+                    environment TEXT DEFAULT 'testnet',
                     FOREIGN KEY (listing_id) REFERENCES new_listings (id)
                 )
             ''')
+            
+            # Check if environment column exists, if not add it
+            cursor.execute("PRAGMA table_info(trades)")
+            columns = [column[1] for column in cursor.fetchall()]
+            
+            if 'environment' not in columns:
+                cursor.execute('ALTER TABLE trades ADD COLUMN environment TEXT DEFAULT "testnet"')
+                logger.info("Added environment column to trades table")
             
             # Table for tracking daily trade limits
             cursor.execute('''
@@ -129,7 +138,8 @@ class TradeDatabase:
             return None
     
     def record_trade(self, symbol: str, side: str, quantity: float, price: float, 
-                    total_cost: float, listing_id: int = None, profit_loss: float = None) -> int:
+                    total_cost: float, listing_id: int = None, profit_loss: float = None, 
+                    environment: str = 'testnet') -> int:
         """Record a new trade"""
         try:
             with sqlite3.connect(self.db_file) as conn:
@@ -151,9 +161,9 @@ class TradeDatabase:
                 
                 cursor.execute('''
                     INSERT INTO trades 
-                    (symbol, side, quantity, price, total_cost, timestamp, listing_id, profit_loss, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ''', (symbol, side, quantity, price, total_cost, datetime.now(), listing_id, profit_loss, 'closed' if side == 'SELL' else 'open'))
+                    (symbol, side, quantity, price, total_cost, timestamp, listing_id, profit_loss, status, environment)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (symbol, side, quantity, price, total_cost, datetime.now(), listing_id, profit_loss, 'closed' if side == 'SELL' else 'open', environment))
                 conn.commit()
                 return cursor.lastrowid
         except Exception as e:
@@ -182,19 +192,24 @@ class TradeDatabase:
         except Exception as e:
             logger.error(f"Error updating trade status: {e}")
     
-    def get_daily_trade_count(self, date: str = None) -> int:
-        """Get the number of trades for a specific date"""
+    def get_daily_trade_count(self, date: str = None, environment: str = None) -> int:
+        """Get daily trade count, optionally filtered by environment"""
         if date is None:
             date = datetime.now().strftime('%Y-%m-%d')
         
         try:
             with sqlite3.connect(self.db_file) as conn:
                 cursor = conn.cursor()
-                cursor.execute('''
-                    SELECT trade_count FROM daily_trades WHERE date = ?
-                ''', (date,))
-                result = cursor.fetchone()
-                return result[0] if result else 0
+                if environment:
+                    cursor.execute('''
+                        SELECT COUNT(*) FROM trades 
+                        WHERE DATE(timestamp) = ? AND environment = ?
+                    ''', (date, environment))
+                else:
+                    cursor.execute('''
+                        SELECT COUNT(*) FROM trades WHERE DATE(timestamp) = ?
+                    ''', (date,))
+                return cursor.fetchone()[0]
         except Exception as e:
             logger.error(f"Error getting daily trade count: {e}")
             return 0
@@ -215,20 +230,47 @@ class TradeDatabase:
         except Exception as e:
             logger.error(f"Error incrementing daily trade count: {e}")
     
-    def get_open_trades(self) -> List[Dict]:
-        """Get all open trades"""
+    def get_open_trades(self, environment: str = None) -> List[Dict]:
+        """Get all open trades, optionally filtered by environment"""
         try:
             with sqlite3.connect(self.db_file) as conn:
                 cursor = conn.cursor()
-                cursor.execute('''
-                    SELECT id, symbol, side, quantity, price, total_cost, timestamp
-                    FROM trades WHERE status = 'open'
-                ''')
+                if environment:
+                    cursor.execute('''
+                        SELECT id, symbol, side, quantity, price, total_cost, timestamp, environment
+                        FROM trades WHERE status = 'open' AND environment = ?
+                    ''', (environment,))
+                else:
+                    cursor.execute('''
+                        SELECT id, symbol, side, quantity, price, total_cost, timestamp, environment
+                        FROM trades WHERE status = 'open'
+                    ''')
                 columns = [description[0] for description in cursor.description]
                 return [dict(zip(columns, row)) for row in cursor.fetchall()]
         except Exception as e:
             logger.error(f"Error getting open trades: {e}")
             return []
+    
+    def get_trades_by_environment(self, environment: str, limit: int = 50) -> List[Dict]:
+        """Get trades for a specific environment"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT id, symbol, side, quantity, price, total_cost, timestamp, 
+                           status, profit_loss, close_price, close_time, environment
+                    FROM trades 
+                    WHERE environment = ?
+                    ORDER BY timestamp DESC 
+                    LIMIT ?
+                ''', (environment, limit))
+                columns = [description[0] for description in cursor.description]
+                return [dict(zip(columns, row)) for row in cursor.fetchall()]
+        except Exception as e:
+            logger.error(f"Error getting trades for environment {environment}: {e}")
+            return []
+    
+
     
     def get_recent_listings(self, hours: int = 24) -> List[Dict]:
         """Get recent listings within specified hours"""
@@ -433,3 +475,21 @@ class TradeDatabase:
         except Exception as e:
             logger.error(f"Error getting all stop losses: {e}")
             return [] 
+
+    def get_trade_environment_stats(self) -> Dict[str, int]:
+        """Get trade count statistics by environment"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT environment, COUNT(*) as count
+                    FROM trades 
+                    GROUP BY environment
+                ''')
+                stats = {}
+                for row in cursor.fetchall():
+                    stats[row[0]] = row[1]
+                return stats
+        except Exception as e:
+            logger.error(f"Error getting trade environment stats: {e}")
+            return {} 

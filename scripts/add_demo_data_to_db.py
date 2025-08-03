@@ -39,14 +39,14 @@ def add_historical_demo_data(db: TradeDatabase):
     btc_listing_id, btc_symbol, btc_price = listing_ids[0]
     btc_quantity = 0.001
     btc_total = btc_quantity * btc_price
-    trade_id1 = db.record_trade(btc_symbol, "BUY", btc_quantity, btc_price, btc_total, btc_listing_id)
+    trade_id1 = db.record_trade(btc_symbol, "BUY", btc_quantity, btc_price, btc_total, btc_listing_id, environment="testnet")
     print(f"    • BUY {btc_quantity} {btc_symbol} at ${btc_price}")
     
     # ETH trade
     eth_listing_id, eth_symbol, eth_price = listing_ids[1]
     eth_quantity = 0.5
     eth_total = eth_quantity * eth_price
-    trade_id2 = db.record_trade(eth_symbol, "BUY", eth_quantity, eth_price, eth_total, eth_listing_id)
+    trade_id2 = db.record_trade(eth_symbol, "BUY", eth_quantity, eth_price, eth_total, eth_listing_id, environment="testnet")
     print(f"    • BUY {eth_quantity} {eth_symbol} at ${eth_price}")
     
     # Closed trades with P&L
@@ -57,7 +57,7 @@ def add_historical_demo_data(db: TradeDatabase):
     btc_sell_quantity = btc_quantity * 0.5
     btc_sell_total = btc_sell_quantity * btc_sell_price
     btc_profit = btc_sell_total - (btc_sell_quantity * btc_price)
-    trade_id3 = db.record_trade(btc_symbol, "SELL", btc_sell_quantity, btc_sell_price, btc_sell_total, btc_listing_id)
+    trade_id3 = db.record_trade(btc_symbol, "SELL", btc_sell_quantity, btc_sell_price, btc_sell_total, btc_listing_id, environment="testnet")
     db.update_trade_status(trade_id3, "closed", btc_sell_price, btc_profit)
     print(f"    • SELL {btc_sell_quantity} {btc_symbol} at ${btc_sell_price:.2f} (${btc_profit:.2f} profit)")
     
@@ -66,7 +66,7 @@ def add_historical_demo_data(db: TradeDatabase):
     eth_sell_quantity = eth_quantity * 0.3
     eth_sell_total = eth_sell_quantity * eth_sell_price
     eth_loss = eth_sell_total - (eth_sell_quantity * eth_price)
-    trade_id4 = db.record_trade(eth_symbol, "SELL", eth_sell_quantity, eth_sell_price, eth_sell_total, eth_listing_id)
+    trade_id4 = db.record_trade(eth_symbol, "SELL", eth_sell_quantity, eth_sell_price, eth_sell_total, eth_listing_id, environment="testnet")
     db.update_trade_status(trade_id4, "closed", eth_sell_price, eth_loss)
     print(f"    • SELL {eth_sell_quantity} {eth_symbol} at ${eth_sell_price:.2f} (${eth_loss:.2f} loss)")
 

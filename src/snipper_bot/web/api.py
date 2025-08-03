@@ -103,6 +103,7 @@ class TradeInfo(BaseModel):
     profit_loss: Optional[float] = None
     close_price: Optional[float] = None
     close_time: Optional[str] = None
+    environment: str = "testnet"
 
 
 class PositionInfo(BaseModel):
@@ -351,21 +352,34 @@ class SnipperBotAPI:
             return await self._get_active_positions()
         
         @self.app.get("/api/trades")
-        async def get_trades(limit: int = 50) -> List[TradeInfo]:
+        async def get_trades(limit: int = 50, environment: str = "testnet") -> List[TradeInfo]:
             """Get recent trades"""
             if not self.db:
                 raise HTTPException(status_code=503, detail="Database not initialized")
             
-            trades = self._get_recent_trades(limit)
+            trades = self._get_recent_trades(limit, environment)
             return trades
         
         @self.app.get("/api/trades/daily")
-        async def get_daily_trades() -> Dict[str, Any]:
-            """Get daily trade statistics"""
+        async def get_daily_trades(environment: str = None) -> Dict[str, Any]:
+            """Get daily trade statistics, optionally filtered by environment"""
             if not self.db:
                 raise HTTPException(status_code=503, detail="Database not initialized")
             
-            return self._get_daily_trade_stats()
+            return self._get_daily_trade_stats(environment)
+        
+        @self.app.get("/api/trades/environment-stats")
+        async def get_environment_stats() -> Dict[str, Any]:
+            """Get trade statistics by environment"""
+            if not self.db:
+                raise HTTPException(status_code=503, detail="Database not initialized")
+            
+            stats = self.db.get_trade_environment_stats()
+            return {
+                "environment_stats": stats,
+                "total_trades": sum(stats.values()),
+                "environments": list(stats.keys())
+            }
         
         @self.app.post("/api/bot/start")
         async def start_bot(start_config: BotStartConfig) -> BotStartResponse:
@@ -939,7 +953,9 @@ class SnipperBotAPI:
             except Exception as e:
                 logger.error(f"Error getting bot status: {e}")
         
-        daily_trades = self.db.get_daily_trade_count() if self.db else 0
+        # Get daily trades for current environment
+        current_environment = "testnet" if self.config.BINANCE_TESTNET else "live"
+        daily_trades = self.db.get_daily_trade_count(environment=current_environment) if self.db else 0
         
         return BotStatus(
             running=self.bot.running if self.bot else False,
@@ -1003,45 +1019,39 @@ class SnipperBotAPI:
         
         return positions
     
-    def _get_recent_trades(self, limit: int = 50) -> List[TradeInfo]:
-        """Get recent trades from database (excluding simulated trades)"""
+    def _get_recent_trades(self, limit: int = 50, environment: str = "testnet") -> List[TradeInfo]:
+        """Get recent trades from database for specific environment"""
         trades = []
         
         if not self.db:
             return trades
         
         try:
-            with sqlite3.connect(self.db.db_file) as conn:
-                cursor = conn.cursor()
-                cursor.execute('''
-                    SELECT id, symbol, side, quantity, price, total_cost, timestamp, 
-                           status, profit_loss, close_price, close_time
-                    FROM trades 
-                    ORDER BY timestamp DESC 
-                    LIMIT ?
-                ''', (limit,))
-                
-                for row in cursor.fetchall():
-                    trades.append(TradeInfo(
-                        id=row[0],
-                        symbol=row[1],
-                        side=row[2],
-                        quantity=row[3],
-                        price=row[4],
-                        total_cost=row[5],
-                        timestamp=row[6],
-                        status=row[7],
-                        profit_loss=row[8],
-                        close_price=row[9],
-                        close_time=row[10]
-                    ))
+            # Use the new environment-aware method
+            trade_data = self.db.get_trades_by_environment(environment, limit)
+            
+            for trade in trade_data:
+                trades.append(TradeInfo(
+                    id=trade['id'],
+                    symbol=trade['symbol'],
+                    side=trade['side'],
+                    quantity=trade['quantity'],
+                    price=trade['price'],
+                    total_cost=trade['total_cost'],
+                    timestamp=trade['timestamp'],
+                    status=trade['status'],
+                    profit_loss=trade['profit_loss'],
+                    close_price=trade['close_price'],
+                    close_time=trade['close_time'],
+                    environment=trade['environment']
+                ))
         except Exception as e:
-            logger.error(f"Error getting recent trades: {e}")
+            logger.error(f"Error getting recent trades for environment {environment}: {e}")
         
         return trades
     
-    def _get_daily_trade_stats(self) -> Dict[str, Any]:
-        """Get daily trade statistics"""
+    def _get_daily_trade_stats(self, environment: Optional[str] = None) -> Dict[str, Any]:
+        """Get daily trade statistics, optionally filtered by environment"""
         if not self.db:
             return {}
         
@@ -1050,7 +1060,7 @@ class SnipperBotAPI:
                 cursor = conn.cursor()
                 
                 # Get last 30 days of trading data
-                cursor.execute('''
+                query = '''
                     SELECT DATE(timestamp) as trade_date,
                            COUNT(*) as trade_count,
                            SUM(CASE WHEN profit_loss > 0 THEN profit_loss ELSE 0 END) as total_profit,
@@ -1059,9 +1069,10 @@ class SnipperBotAPI:
                     FROM trades 
                     WHERE timestamp >= date('now', '-30 days')
                     AND status = 'closed'
-                    GROUP BY DATE(timestamp)
-                    ORDER BY trade_date DESC
-                ''')
+                '''
+                if environment:
+                    query += f" AND environment = '{environment}'"
+                query += " GROUP BY DATE(timestamp) ORDER BY trade_date DESC"
                 
                 daily_stats = []
                 for row in cursor.fetchall():
