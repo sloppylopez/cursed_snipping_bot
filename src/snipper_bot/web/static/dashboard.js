@@ -11,10 +11,6 @@ class SnipperBotDashboard {
         this.reconnectInterval = 5000;
         this.pnlChart = null;
 
-        // Simple uptime counter (exactly like working example)
-        this.uptimeSeconds = 0;
-        this.uptimeInterval = null;
-
         this.init();
     }
 
@@ -26,75 +22,31 @@ class SnipperBotDashboard {
         this.initWebSocket();
         this.initEventListeners();
         this.initCharts();
-        // START UPTIME COUNTER (using your working example)  
-        this.startUptimeCounter();
         
-        // Load initial data (uptime counter is now isolated)
+        // Load initial data
         this.loadInitialData();
     }
 
-    // EXACT COPY of your working HTML example
-    startUptimeCounter() {
-        const uptimeEl = document.getElementById('uptime');
-        
-        const formatUptime = (s) => {
-            const h = Math.floor(s / 3600).toString().padStart(2, '0');
-            const m = Math.floor((s % 3600) / 60).toString().padStart(2, '0');
-            const sec = (s % 60).toString().padStart(2, '0');
-            return `${h}:${m}:${sec}`;
-        };
 
-        const render = () => {
-            uptimeEl.textContent = formatUptime(this.uptimeSeconds);
-        };
-
-        this.startUptime = () => {
-            if (this.uptimeInterval) return;
-            this.uptimeInterval = setInterval(() => {
-                this.uptimeSeconds++;
-                render();
-            }, 1000);
-        };
-
-        this.pauseUptime = () => {
-            if (this.uptimeInterval) {
-                clearInterval(this.uptimeInterval);
-                this.uptimeInterval = null;
-            }
-        };
-
-        this.resetUptime = () => {
-            this.pauseUptime();
-            this.uptimeSeconds = 0;
-            render();
-        };
-
-        // Initial render (show 00:00:00)
-        render();
-        
-        // For testing: add manual controls to window
-        window.uptimeTest = {
-            start: () => this.startUptime(),
-            pause: () => this.pauseUptime(),
-            reset: () => this.resetUptime()
-        };
-        console.log('🧪 Manual uptime test controls: uptimeTest.start(), uptimeTest.pause(), uptimeTest.reset()');
-    }
 
     initWebSocket() {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+        console.log('🔌 Initializing WebSocket connection to:', wsUrl);
 
         try {
             this.ws = new WebSocket(wsUrl);
 
             this.ws.onopen = () => {
                 console.log('✅ WebSocket connected successfully');
+                console.log('🔌 WebSocket readyState:', this.ws.readyState);
                 this.updateConnectionStatus(true);
                 this.reconnectAttempts = 0;
             };
 
             this.ws.onmessage = (event) => {
+                console.log('📨 Raw WebSocket message received:', event.data);
                 try {
                     const data = JSON.parse(event.data);
                     this.handleWebSocketMessage(data);
@@ -103,8 +55,8 @@ class SnipperBotDashboard {
                 }
             };
 
-            this.ws.onclose = () => {
-                console.log('🔌 WebSocket disconnected');
+            this.ws.onclose = (event) => {
+                console.log('🔌 WebSocket disconnected', event.code, event.reason);
                 this.updateConnectionStatus(false);
                 this.scheduleReconnect();
             };
@@ -112,12 +64,14 @@ class SnipperBotDashboard {
             this.ws.onerror = (error) => {
                 console.log('⚠️ WebSocket connection failed - server may not be running or WebSocket endpoint not available');
                 console.log('💡 Make sure the web server is running: python scripts/web_server.py --testnet');
+                console.log('🔌 WebSocket error details:', error);
                 this.updateConnectionStatus(false);
             };
 
         } catch (error) {
             console.log('⚠️ WebSocket initialization failed - browser may not support WebSocket or server is down');
             console.log('💡 Make sure the web server is running: python scripts/web_server.py --testnet');
+            console.log('🔌 WebSocket initialization error:', error);
             this.updateConnectionStatus(false);
             this.scheduleReconnect();
         }
@@ -148,26 +102,23 @@ class SnipperBotDashboard {
     }
 
     handleWebSocketMessage(data) {
+        console.log('📨 WebSocket message received:', data.type, data);
+        
         switch (data.type) {
             case 'status_update':
                 console.log('WebSocket status_update received - processing (uptime counter isolated)');
                 this.updateDashboard(data.data);
                 break;
             case 'bot_started':
+                console.log('🚀 WebSocket bot_started message received');
                 this.showNotification('Bot started successfully', 'success');
                 this.updateBotControls(true);
-                // Start uptime counter when bot starts
-                this.resetUptime();  // Reset to 0
-                this.startUptime();  // Start counting
-                console.log('🚀 Bot started - uptime counter started');
                 this.loadStatus();
                 break;
             case 'bot_stopped':
+                console.log('🛑 WebSocket bot_stopped message received');
                 this.showNotification('Bot stopped successfully', 'info');
                 this.updateBotControls(false);
-                // Stop uptime counter when bot stops
-                this.resetUptime();  // Reset to 0 and stop
-                console.log('🛑 Bot stopped - uptime counter reset');
                 break;
             case 'config_updated':
                 this.showNotification('Configuration updated', 'success');
@@ -449,9 +400,6 @@ class SnipperBotDashboard {
         // Mode
         document.getElementById('botMode').textContent = status.mode;
 
-        // Uptime is now handled by the working counter - no server sync needed
-        console.log('Status update received - uptime handled by local counter');
-
         // Controls
         this.updateBotControls(status.running);
     }
@@ -661,7 +609,8 @@ class SnipperBotDashboard {
                 telegram_chat_id: document.getElementById('telegramChatId').value || null
             };
 
-            console.log('Starting bot with configuration:', config);
+            console.log('🚀 Starting bot with configuration:', config);
+            console.log('🔌 WebSocket status:', this.ws ? this.ws.readyState : 'null');
 
             const response = await fetch('/api/bot/start', {
                 method: 'POST',
@@ -695,6 +644,8 @@ class SnipperBotDashboard {
             if (modal) {
                 modal.hide();
             }
+            
+
             
         } catch (error) {
             this.showNotification(`Error starting bot: ${error.message}`, 'error');
@@ -932,13 +883,7 @@ class SnipperBotDashboard {
         }
     }
 
-    formatUptime(seconds) {
-        const hours = Math.floor(seconds / 3600);
-        const minutes = Math.floor((seconds % 3600) / 60);
-        const secs = seconds % 60;
 
-        return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    }
 }
 
 // Initialize dashboard when DOM is loaded
