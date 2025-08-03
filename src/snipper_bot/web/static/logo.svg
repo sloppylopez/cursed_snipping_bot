@@ -1,0 +1,77 @@
+<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="4" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feBlend mode="multiply" in="SourceGraphic"/>
+    </filter>
+  </defs>
+  
+  <!-- Background -->
+  <rect width="200" height="200" fill="#f5f5dc" filter="url(#grain)"/>
+  
+  <!-- Character Body -->
+  <circle cx="100" cy="80" r="35" fill="#ffeb3b" stroke="#000" stroke-width="3"/>
+  
+  <!-- Helmet -->
+  <ellipse cx="100" cy="65" rx="40" ry="25" fill="#9e9e9e" stroke="#000" stroke-width="3"/>
+  <ellipse cx="100" cy="60" rx="35" ry="20" fill="#757575" stroke="#000" stroke-width="2"/>
+  
+  <!-- Visor -->
+  <ellipse cx="100" cy="65" rx="25" ry="8" fill="#424242" stroke="#000" stroke-width="2"/>
+  
+  <!-- Devil Horns -->
+  <path d="M 75 45 Q 70 35 75 25 Q 80 35 85 45" fill="#9c27b0" stroke="#000" stroke-width="2"/>
+  <path d="M 125 45 Q 130 35 125 25 Q 120 35 115 45" fill="#9c27b0" stroke="#000" stroke-width="2"/>
+  
+  <!-- Antenna -->
+  <line x1="85" y1="50" x2="75" y2="30" stroke="#000" stroke-width="2"/>
+  <circle cx="75" cy="30" r="3" fill="#000"/>
+  
+  <!-- Face -->
+  <circle cx="90" cy="75" r="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  <circle cx="110" cy="75" r="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  <circle cx="92" cy="77" r="1.5" fill="#000"/>
+  <circle cx="112" cy="77" r="1.5" fill="#000"/>
+  
+  <!-- Eyebrows -->
+  <path d="M 85 70 Q 90 65 95 70" stroke="#000" stroke-width="3" fill="none"/>
+  <path d="M 105 70 Q 110 65 115 70" stroke="#000" stroke-width="3" fill="none"/>
+  
+  <!-- Evil Grin -->
+  <path d="M 85 85 Q 100 95 115 85" stroke="#000" stroke-width="3" fill="none"/>
+  <path d="M 88 88 Q 100 98 112 88" stroke="#000" stroke-width="2" fill="none"/>
+  
+  <!-- Teeth -->
+  <rect x="90" y="85" width="3" height="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  <rect x="95" y="85" width="3" height="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  <rect x="100" y="85" width="3" height="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  <rect x="105" y="85" width="3" height="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  <rect x="110" y="85" width="3" height="4" fill="#fff" stroke="#000" stroke-width="1"/>
+  
+  <!-- Body Suit -->
+  <ellipse cx="100" cy="120" rx="30" ry="40" fill="#2196f3" stroke="#000" stroke-width="3"/>
+  
+  <!-- Collar -->
+  <ellipse cx="100" cy="105" rx="25" ry="8" fill="#ff9800" stroke="#000" stroke-width="2"/>
+  
+  <!-- Hands -->
+  <circle cx="70" cy="110" r="8" fill="#ffeb3b" stroke="#000" stroke-width="2"/>
+  <circle cx="130" cy="110" r="8" fill="#ffeb3b" stroke="#000" stroke-width="2"/>
+  
+  <!-- Sniper Rifle -->
+  <rect x="140" y="105" width="50" height="8" fill="#424242" stroke="#000" stroke-width="2"/>
+  <rect x="140" y="103" width="45" height="12" fill="#212121" stroke="#000" stroke-width="2"/>
+  
+  <!-- Rifle Scope -->
+  <rect x="160" y="100" width="12" height="18" fill="#424242" stroke="#000" stroke-width="2"/>
+  <circle cx="166" cy="109" r="3" fill="#000"/>
+  <circle cx="166" cy="109" r="1" fill="#fff"/>
+  
+  <!-- Rifle Barrel -->
+  <rect x="190" y="107" width="15" height="4" fill="#212121" stroke="#000" stroke-width="1"/>
+  
+  <!-- Text -->
+  <text x="100" y="170" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="bold" fill="#000">CURSED</text>
+  <text x="100" y="185" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="bold" fill="#000">SNIPER BOT</text>
+</svg> 
