@@ -10,11 +10,12 @@ from loguru import logger
 from ..configs.optimized_config import OptimizedConfig
 
 class FastBinanceClient:
-    def __init__(self, api_key: str, secret_key: str, config: OptimizedConfig):
+    def __init__(self, api_key: str, secret_key: str, config: OptimizedConfig, database=None):
         self.api_key = api_key
         self.secret_key = secret_key
         self.config = config
         self.testnet = config.BINANCE_TESTNET
+        self.db = database  # Add database reference for duplicate checking
         
         # Initialize Binance client
         if self.testnet:
@@ -293,7 +294,10 @@ class FastBinanceClient:
         try:
             # Check if simulation mode is enabled
             if self.config.SIMULATION_ENABLED:
+                logger.info(f"🎭 SIMULATION MODE ENABLED - calling simulate_new_listings()")
                 return await self.simulate_new_listings()
+            else:
+                logger.debug(f"🔍 Simulation mode disabled - scanning real listings")
             
             # Get current exchange info
             exchange_info = await self.get_exchange_info()
@@ -346,24 +350,49 @@ class FastBinanceClient:
         if not hasattr(self, '_last_simulation_time'):
             self._last_simulation_time = 0
         
-        if current_time - self._last_simulation_time < self.config.SIMULATION_INTERVAL_SECONDS:
+        time_since_last = current_time - self._last_simulation_time
+        logger.debug(f"🎭 Simulation timing check: {time_since_last:.1f}s since last, need {self.config.SIMULATION_INTERVAL_SECONDS}s")
+        
+        if time_since_last < self.config.SIMULATION_INTERVAL_SECONDS:
+            logger.debug(f"🎭 Simulation skipped - too soon (waiting {self.config.SIMULATION_INTERVAL_SECONDS - time_since_last:.1f}s more)")
             return []
         
         # Reset simulation time
         self._last_simulation_time = current_time
         
-        # Generate a random symbol from the simulation list
-        symbol = random.choice(self.config.SIMULATION_SYMBOLS)
+        # Get recent listings from database to avoid duplicates
+        recent_listings = []
+        try:
+            if hasattr(self, 'db') and self.db:
+                recent_listings = self.db.get_recent_listings(168)  # Last 7 days
+                recent_symbols = {listing['symbol'] for listing in recent_listings}
+                logger.debug(f"🎭 Found {len(recent_symbols)} recent symbols in database: {list(recent_symbols)[:5]}...")
+            else:
+                recent_symbols = set()
+                logger.debug(f"🎭 No database available, proceeding without duplicate check")
+        except Exception as e:
+            logger.warning(f"🎭 Error checking recent listings: {e}")
+            recent_symbols = set()
+        
+        # Filter out symbols that are already in recent listings
+        available_symbols = [s for s in self.config.SIMULATION_SYMBOLS if s not in recent_symbols]
+        
+        if not available_symbols:
+            logger.warning(f"🎭 All simulation symbols are already in recent listings - skipping simulation")
+            return []
+        
+        # Generate a random symbol from the available list
+        symbol = random.choice(available_symbols)
+        logger.info(f"🎭 Selected symbol {symbol} (not in recent listings)")
         
         # Generate realistic price data
         base_price = random.uniform(0.1, 10.0)
         volume = random.uniform(10000, 1000000)
         
         # Create simulated listing
-        # Occasionally simulate a failed trade (no initial price) to test error handling
-        # But keep most listings with normal prices for consent testing
-        # Only TESTUSDC and DEMOUSDC can fail (for testing error notifications)
-        simulate_failure = random.choice([True, False, False, False]) if symbol in ['TESTUSDC', 'DEMOUSDC'] else False  # 25% chance of failure for test symbols
+        # Only TESTUSDC is fake - all others are real testnet tokens
+        # Only TESTUSDC can fail (for testing error notifications)
+        simulate_failure = random.choice([True, False, False, False]) if symbol == 'TESTUSDC' else False  # 25% chance of failure for fake token
         
         simulated_listing = {
             'symbol': symbol,
@@ -383,6 +412,7 @@ class FastBinanceClient:
             logger.info(f"🎭 SIMULATED NEW LISTING: {symbol} at ${base_price:.4f}")
             logger.info(f"   📊 This is a TEST listing for consent mechanism testing")
         logger.info(f"   ⏰ Next simulation in {self.config.SIMULATION_INTERVAL_SECONDS} seconds")
+        logger.info(f"   📤 Returning simulated listing: {symbol}")
         
         return [simulated_listing]
     

@@ -520,7 +520,7 @@ class TelegramNotifier:
         status = "APPROVED" if approved else "REJECTED"
         
         message = f"<b>🔄 CONSENT {status}</b>\n\n"
-        message += f"{emoji} <b>ID:</b> {consent_id}\n"
+        message += f"🆔 <b>ID:</b> {consent_id}\n"
         message += f"⏰ <b>Time:</b> {time.strftime('%H:%M:%S')}\n"
         
         if not approved and reason:

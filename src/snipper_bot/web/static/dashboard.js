@@ -177,7 +177,30 @@ class SnipperBotDashboard {
                 this.loadTrades();
                 break;
             case 'panic_sell':
-                this.showNotification(data.data.message, 'warning');
+                // Show detailed notification based on results
+                const successful = parseInt(data.data.positions_closed) || 0;
+                const failed = parseInt(data.data.positions_failed) || 0;
+                const total = parseInt(data.data.total_positions) || 0;
+                
+                let notificationType = 'warning';
+                let notificationMessage = data.data.message;
+                
+                if (failed > 0) {
+                    notificationType = 'error';
+                    notificationMessage += `\n\nFailed positions: ${failed}/${total}`;
+                    
+                    // If we have failed details, show them
+                    if (data.data.failed_details && data.data.failed_details.length > 0) {
+                        notificationMessage += '\n\nFailed positions:';
+                        data.data.failed_details.forEach(failure => {
+                            notificationMessage += `\n• ${failure.symbol}: ${failure.error}`;
+                        });
+                    }
+                } else if (successful > 0) {
+                    notificationType = 'success';
+                }
+                
+                this.showNotification(notificationMessage, notificationType);
                 this.loadInitialData();
                 break;
             case 'error':
@@ -675,7 +698,7 @@ class SnipperBotDashboard {
 
     async panicSell() {
         const confirmed = confirm(
-            '⚠️ PANIC SELL CONFIRMATION ⚠️\n\n' +
+            '⚠️ PANIC SELL CONFIRMATION\n\n' +
             'This will immediately sell ALL active positions at market price!\n\n' +
             'This action cannot be undone.\n\n' +
             'Are you absolutely sure you want to proceed?'
@@ -698,7 +721,31 @@ class SnipperBotDashboard {
             }
 
             const result = await response.json();
-            this.showNotification(result.message, 'warning');
+            
+            // Show detailed notification based on results
+            const successful = parseInt(result.positions_closed) || 0;
+            const failed = parseInt(result.positions_failed) || 0;
+            const total = parseInt(result.total_positions) || 0;
+            
+            let notificationType = 'warning';
+            let notificationMessage = result.message;
+            
+            if (failed > 0) {
+                notificationType = 'error';
+                notificationMessage += `\n\nFailed positions: ${failed}/${total}`;
+                
+                // If we have failed details, show them in a more detailed way
+                if (result.failed_details && result.failed_details.length > 0) {
+                    notificationMessage += '\n\nFailed positions:';
+                    result.failed_details.forEach(failure => {
+                        notificationMessage += `\n• ${failure.symbol}: ${failure.error}`;
+                    });
+                }
+            } else if (successful > 0) {
+                notificationType = 'success';
+            }
+            
+            this.showNotification(notificationMessage, notificationType);
 
             panicBtn.disabled = false;
             panicBtn.innerHTML = originalText;

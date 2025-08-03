@@ -27,6 +27,7 @@ Examples:
   python web_server.py --testnet                # Use testnet configuration
   python web_server.py --testnet --notifications  # With Telegram notifications
   python web_server.py --testnet --simulate-new-listings  # With simulation and consent
+  python web_server.py --testnet --simulate-new-listings --from-scratch  # Clean start with simulation
         """
     )
     
@@ -61,11 +62,15 @@ Examples:
     
     # Simulation arguments for testing
     parser.add_argument("--simulate-new-listings", action="store_true",
-                       help="Simulate new listings for testing (testnet only)")
-    parser.add_argument("--simulation-interval", type=int, default=60,
-                       help="Simulation interval in seconds (default: 60)")
-    parser.add_argument("--simulation-symbols", default="TESTUSDC,DEMOUSDC,FAKEUSDC,MOONUSDC,ROCKETUSDC,DOGEUSDC,SHIBUSDC",
+                         help="Simulate new listings for testing (testnet only)")
+    parser.add_argument("--simulation-interval", type=int, default=10,
+                         help="Simulation interval in seconds (default: 10)")
+    parser.add_argument("--simulation-symbols", default="TESTUSDC,FAKEUSDC,DEMOUSDC,BTCUSDC,ETHUSDC,ADAUSDC,DOTUSDC,LINKUSDC,UNIUSDC,MATICUSDC,AVAXUSDC,SOLUSDC,ATOMUSDC,NEARUSDC,ALGOUSDC,BNBUSDC,DOGEUSDC,XRPUSDC,LTCUSDC,BCHUSDC,ETCUSDC,XLMUSDC,TRXUSDC,VETUSDC,ICPUSDC,FILUSDC,THETAUSDC,HBARUSDC,MANAUSDC,SANDUSDC,AXSUSDC,CHZUSDC,ENJUSDC,GRTUSDC,AAVEUSDC,SNXUSDC,COMPUSDC,MKRUSDC,CRVUSDC,1INCHUSDC,ALPHAUSDC,ZENUSDC,STORJUSDC,ANKRUSDC,OCEANUSDC,RSRUSDC,CTSIUSDC,ALICEUSDC,BAKEUSDC,CAKEUSDC,EGLDUSDC,FTMUSDC,ONEUSDC,HOTUSDC,CHRUSDC,ROSEUSDC,SKLUSDC,ANKRUSDC,OCEANUSDC",
                        help="Comma-separated list of symbols to simulate")
+    
+    # Database management
+    parser.add_argument("--from-scratch", action="store_true",
+                       help="Clean database before starting (removes all existing data)")
     
     return parser.parse_args()
 
@@ -98,6 +103,15 @@ def create_config_from_args(args):
     config.SIMULATION_SYMBOLS = args.simulation_symbols.split(',')
     config.SIMULATION_ENABLED = config.SIMULATE_NEW_LISTINGS and config.BINANCE_TESTNET
     
+    # Set environment variables for dashboard to pick up
+    if config.SIMULATE_NEW_LISTINGS:
+        import os
+        os.environ['SIMULATE_NEW_LISTINGS'] = 'true'
+        os.environ['SIMULATION_INTERVAL_SECONDS'] = str(args.simulation_interval)
+        os.environ['REQUIRE_BUY_CONSENT'] = 'true'
+        os.environ['REQUIRE_SELL_CONSENT'] = 'true'
+        os.environ['CONSENT_TIMEOUT_SECONDS'] = str(args.consent_timeout)
+    
     # Consent configuration
     if args.require_buy_consent:
         config.REQUIRE_BUY_CONSENT = True
@@ -120,6 +134,31 @@ def main():
     try:
         # Parse arguments
         args = parse_arguments()
+        
+        # Handle --from-scratch option
+        if args.from_scratch:
+            print("🧹 FROM-SCRATCH MODE: Cleaning database before starting...")
+            try:
+                # Import and run the clean database script
+                import subprocess
+                import sys
+                
+                # Run the clean database script with verbose output and auto-confirm
+                result = subprocess.run([
+                    sys.executable, "scripts/clean_database.py", "-v", "--auto-confirm"
+                ], capture_output=True, text=True, cwd=".")
+                
+                if result.returncode == 0:
+                    print("✅ Database cleaned successfully!")
+                    print(result.stdout)
+                else:
+                    print("❌ Failed to clean database:")
+                    print(result.stderr)
+                    return
+                    
+            except Exception as e:
+                print(f"❌ Error cleaning database: {e}")
+                return
         
         # Create configuration
         config = create_config_from_args(args)

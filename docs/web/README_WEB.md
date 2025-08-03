@@ -56,7 +56,7 @@ python demo_web.py
 python web_server.py --testnet
 
 # When done testing, clean up demo data
-python clean_demo_data.py
+python clean_database.py
 ```
 
 ## 🔧 Installation
@@ -236,7 +236,7 @@ python web_server.py --port 8001
 ### API Errors for Trading Pairs
 ```bash
 # Clean up demo data that might have invalid symbols
-python clean_demo_data.py
+python clean_database.py
 
 # Add fresh demo data with real trading pairs
 python demo_web.py
@@ -258,7 +258,7 @@ python demo_web.py
 python demo_web.py
 
 # Remove all demo data
-python clean_demo_data.py
+python clean_database.py
 
 # Check what's in the database
 sqlite3 trades.db "SELECT * FROM new_listings;"

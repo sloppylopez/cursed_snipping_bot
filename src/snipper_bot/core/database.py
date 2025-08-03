@@ -215,4 +215,45 @@ class TradeDatabase:
                 return cursor.fetchone()[0] > 0
         except Exception as e:
             logger.error(f"Error checking if symbol traded: {e}")
-            return False 
+            return False
+    
+    def clean_database(self) -> Dict[str, int]:
+        """Clean all data from the database and return counts of removed records"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                
+                # Get count of existing records
+                cursor.execute("SELECT COUNT(*) FROM new_listings")
+                listings_count = cursor.fetchone()[0]
+                
+                cursor.execute("SELECT COUNT(*) FROM trades")
+                trades_count = cursor.fetchone()[0]
+                
+                cursor.execute("SELECT COUNT(*) FROM daily_trades")
+                daily_trades_count = cursor.fetchone()[0]
+                
+                if listings_count == 0 and trades_count == 0 and daily_trades_count == 0:
+                    return {"listings": 0, "trades": 0, "daily_trades": 0}
+                
+                # Delete all data
+                cursor.execute("DELETE FROM trades")
+                cursor.execute("DELETE FROM new_listings") 
+                cursor.execute("DELETE FROM daily_trades")
+                
+                # Reset auto-increment counters
+                cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('trades', 'new_listings', 'daily_trades')")
+                
+                conn.commit()
+                
+                logger.info(f"🧹 Database cleaned: {listings_count} listings, {trades_count} trades, {daily_trades_count} daily records removed")
+                
+                return {
+                    "listings": listings_count,
+                    "trades": trades_count,
+                    "daily_trades": daily_trades_count
+                }
+                
+        except Exception as e:
+            logger.error(f"Error cleaning database: {e}")
+            raise 

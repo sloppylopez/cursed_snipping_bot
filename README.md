@@ -186,8 +186,54 @@ python scripts/test_consent_simulation.py --simulation
 - **Custom Symbols**: Define which symbols to simulate
 - **Full Consent Flow**: Tests the complete consent request/response cycle
 - **Clear Logging**: All simulated actions are clearly marked as tests
+- **Database Isolation**: Simulated trades are recorded but don't appear in web dashboard
+- **Clean Separation**: Only real Binance listings appear in "Recent Listings" section
 
-## 5. Start Trading
+## 5. Database Management
+
+### Clean Database for Testing
+
+When testing with fake listings and simulated trades, you can start with a clean database:
+
+#### Option 1: Clean Database on Bot Startup
+```bash
+# Start bot with clean database option
+python main.py --testnet --clean-database
+```
+
+#### Option 2: Use the Clean Database Script
+```bash
+# Clean all demo data from database
+python scripts/clean_database.py
+
+# Test the clean database functionality
+python scripts/test_clean_database.py
+```
+
+#### Option 3: API Endpoint (Web Dashboard)
+```bash
+# Clean database via API
+curl -X POST http://localhost:8000/api/bot/clean-database
+```
+
+#### Option 4: Database Class Method
+```python
+from snipper_bot.core.database import TradeDatabase
+
+db = TradeDatabase()
+result = db.clean_database()
+print(f"Cleaned {result['listings']} listings and {result['trades']} trades")
+```
+
+### Database Cleaning Features:
+- **Complete Reset**: Removes all listings, trades, and daily records
+- **Auto-increment Reset**: Resets database counters for clean IDs
+- **Safe Operation**: Won't delete database structure, only data
+- **Logging**: Detailed logs of what was cleaned
+- **WebSocket Notifications**: Real-time updates when database is cleaned
+- **Multiple Access Methods**: CLI, API, script, and programmatic access
+
+## 6. Start Trading
 
 ### 4. Run in Testnet Mode
 

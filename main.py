@@ -80,6 +80,8 @@ Examples:
     # Database
     parser.add_argument('--db-file', default='trades.db', 
                        help='Database file path (default: trades.db)')
+    parser.add_argument('--clean-database', action='store_true', 
+                       help='Clean database before starting bot (removes all data)')
     
     # Notifications
     parser.add_argument('--notifications', action='store_true', 
@@ -98,10 +100,10 @@ Examples:
     # Simulation arguments for testing
     parser.add_argument("--simulate-new-listings", action="store_true",
                        help="Simulate new listings for testing (testnet only)")
-    parser.add_argument("--simulation-interval", type=int, default=60,
-                       help="Interval in seconds between simulated listings (default: 60)")
+    parser.add_argument("--simulation-interval", type=int, default=10,
+                       help="Interval in seconds between simulated listings (default: 10)")
     parser.add_argument("--simulation-symbols", type=str, 
-                       default="TESTUSDC,DEMOUSDC,FAKEUSDC",
+                       default="TESTUSDC,FAKEUSDC,DEMOUSDC,BTCUSDC,ETHUSDC,ADAUSDC,DOTUSDC,LINKUSDC,UNIUSDC,MATICUSDC,AVAXUSDC,SOLUSDC,ATOMUSDC,NEARUSDC,ALGOUSDC,BNBUSDC,DOGEUSDC,XRPUSDC,LTCUSDC,BCHUSDC,ETCUSDC,XLMUSDC,TRXUSDC,VETUSDC,ICPUSDC,FILUSDC,THETAUSDC,HBARUSDC,MANAUSDC,SANDUSDC,AXSUSDC,CHZUSDC,ENJUSDC,GRTUSDC,AAVEUSDC,SNXUSDC,COMPUSDC,MKRUSDC,CRVUSDC,1INCHUSDC,ALPHAUSDC,ZENUSDC,STORJUSDC,ANKRUSDC,OCEANUSDC,RSRUSDC,CTSIUSDC,ALICEUSDC,BAKEUSDC,CAKEUSDC,EGLDUSDC,FTMUSDC,ONEUSDC,HOTUSDC,CHRUSDC,ROSEUSDC,SKLUSDC,ANKRUSDC,OCEANUSDC",
                        help="Comma-separated list of symbols to simulate")
     
     # Web interface
@@ -236,6 +238,18 @@ async def main():
         
         # Set up logging
         setup_logger(config.MINIMAL_LOGGING, config.LOG_LEVEL)
+        
+        # Clean database if requested
+        if args.clean_database:
+            print("🧹 Cleaning database before bot start...")
+            try:
+                from snipper_bot.core.database import TradeDatabase
+                db = TradeDatabase(config.DATABASE_FILE)
+                result = db.clean_database()
+                print(f"✅ Database cleaned: {result['listings']} listings, {result['trades']} trades, {result['daily_trades']} daily records removed")
+            except Exception as e:
+                print(f"❌ Error cleaning database: {e}")
+                print("Continuing with bot start...")
         
         # Create and run bot
         bot = FastTradingBot(config)

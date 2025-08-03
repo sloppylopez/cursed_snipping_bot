@@ -41,6 +41,9 @@ class BotStartConfig(BaseModel):
     # Mode
     testnet: bool = True
     
+    # Database Settings
+    clean_database: bool = False
+    
     # Consent Settings
     require_buy_consent: bool = False
     require_sell_consent: bool = False
@@ -365,6 +368,46 @@ class SnipperBotAPI:
                 raise HTTPException(status_code=400, detail="Bot is already running")
             
             try:
+                # Clean database if requested
+                if start_config.clean_database:
+                    logger.info("🧹 Cleaning database before bot start...")
+                    try:
+                        import sqlite3
+                        import os
+                        
+                        db_file = config.DATABASE_FILE
+                        if os.path.exists(db_file):
+                            with sqlite3.connect(db_file) as conn:
+                                cursor = conn.cursor()
+                                
+                                # Get count of existing records
+                                cursor.execute("SELECT COUNT(*) FROM new_listings")
+                                listings_count = cursor.fetchone()[0]
+                                
+                                cursor.execute("SELECT COUNT(*) FROM trades")
+                                trades_count = cursor.fetchone()[0]
+                                
+                                logger.info(f"📊 Found {listings_count} listings and {trades_count} trades to clean")
+                                
+                                if listings_count > 0 or trades_count > 0:
+                                    # Delete all data
+                                    cursor.execute("DELETE FROM trades")
+                                    cursor.execute("DELETE FROM new_listings") 
+                                    cursor.execute("DELETE FROM daily_trades")
+                                    
+                                    # Reset auto-increment counters
+                                    cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('trades', 'new_listings', 'daily_trades')")
+                                    
+                                    conn.commit()
+                                    logger.info("✅ Database cleaned successfully!")
+                                else:
+                                    logger.info("✅ Database is already clean")
+                        else:
+                            logger.info("ℹ️ Database file doesn't exist - nothing to clean")
+                    except Exception as e:
+                        logger.error(f"❌ Error cleaning database: {e}")
+                        # Continue with bot start even if cleaning fails
+                
                 # Save configuration to file for persistence
                 if not self.config_persistence.save_config(start_config):
                     logger.warning("Failed to save configuration to file, but continuing with bot start")
@@ -412,6 +455,8 @@ class SnipperBotAPI:
                 logger.info(f"  Buy Consent: {config.REQUIRE_BUY_CONSENT}")
                 logger.info(f"  Sell Consent: {config.REQUIRE_SELL_CONSENT}")
                 logger.info(f"  Simulation: {config.SIMULATION_ENABLED}")
+                logger.info(f"  Simulate New Listings: {config.SIMULATE_NEW_LISTINGS}")
+                logger.info(f"  Simulation Interval: {config.SIMULATION_INTERVAL_SECONDS}s")
                 logger.info(f"  Notifications: {config.ENABLE_NOTIFICATIONS}")
                 logger.info(f"  Verbose: {start_config.verbose}")
                 
@@ -466,12 +511,68 @@ class SnipperBotAPI:
                 logger.error(f"Error stopping bot: {e}")
                 raise HTTPException(status_code=500, detail=f"Failed to stop bot: {str(e)}")
         
+        @self.app.post("/api/bot/clean-database")
+        async def clean_database() -> Dict[str, str]:
+            """Clean all data from the database"""
+            try:
+                import sqlite3
+                import os
+                
+                db_file = self.config.DATABASE_FILE if self.config else "trades.db"
+                
+                if not os.path.exists(db_file):
+                    return {"message": "Database file doesn't exist - nothing to clean"}
+                
+                with sqlite3.connect(db_file) as conn:
+                    cursor = conn.cursor()
+                    
+                    # Get count of existing records
+                    cursor.execute("SELECT COUNT(*) FROM new_listings")
+                    listings_count = cursor.fetchone()[0]
+                    
+                    cursor.execute("SELECT COUNT(*) FROM trades")
+                    trades_count = cursor.fetchone()[0]
+                    
+                    if listings_count == 0 and trades_count == 0:
+                        return {"message": "Database is already clean"}
+                    
+                    # Delete all data
+                    cursor.execute("DELETE FROM trades")
+                    cursor.execute("DELETE FROM new_listings") 
+                    cursor.execute("DELETE FROM daily_trades")
+                    
+                    # Reset auto-increment counters
+                    cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('trades', 'new_listings', 'daily_trades')")
+                    
+                    conn.commit()
+                    
+                    logger.info(f"🧹 Database cleaned: {listings_count} listings and {trades_count} trades removed")
+                    
+                    # Broadcast the database clean event
+                    await self.websocket_manager.broadcast({
+                        "type": "database_cleaned",
+                        "data": {
+                            "message": f"Database cleaned: {listings_count} listings and {trades_count} trades removed",
+                            "listings_removed": listings_count,
+                            "trades_removed": trades_count
+                        }
+                    })
+                    
+                    return {
+                        "message": f"Database cleaned successfully: {listings_count} listings and {trades_count} trades removed",
+                        "listings_removed": listings_count,
+                        "trades_removed": trades_count
+                    }
+                    
+            except Exception as e:
+                error_msg = f"Error cleaning database: {str(e)}"
+                logger.error(error_msg)
+                raise HTTPException(status_code=500, detail=error_msg)
+        
         @self.app.post("/api/bot/panic-sell")
         async def panic_sell() -> Dict[str, str]:
             """Emergency sell all active positions immediately"""
             try:
-                positions_closed = 0
-                
                 if self.bot and self.bot.strategy:
                     # Get count of positions before closing
                     active_positions = self.bot.strategy.get_active_positions()
@@ -480,37 +581,92 @@ class SnipperBotAPI:
                     if positions_count > 0:
                         logger.warning(f"🚨 PANIC SELL INITIATED - Closing {positions_count} positions")
                         
-                        # Close all positions immediately
-                        await self.bot.strategy.close_all_positions()
-                        positions_closed = positions_count
+                        # Close all positions immediately and get results
+                        results = await self.bot.strategy.close_all_positions()
                         
-                        # Send emergency notification
+                        successful_count = len(results['successful'])
+                        failed_count = len(results['failed'])
+                        total_positions = results['total_positions']
+                        
+                        # Build detailed message
+                        if successful_count > 0 and failed_count == 0:
+                            message = f"🚨 PANIC SELL COMPLETED: {successful_count} positions sold successfully"
+                        elif successful_count > 0 and failed_count > 0:
+                            message = f"🚨 PANIC SELL PARTIAL: {successful_count} sold, {failed_count} failed"
+                        elif successful_count == 0 and failed_count > 0:
+                            message = f"💀 PANIC SELL FAILED: {failed_count} positions failed to close"
+                        else:
+                            message = "No active positions to sell"
+                        
+                        # Send detailed emergency notification to Telegram
                         if self.bot.telegram:
+                            notification_text = f"Emergency sell results:\n"
+                            notification_text += f"✅ Successful: {successful_count}\n"
+                            notification_text += f"❌ Failed: {failed_count}\n"
+                            notification_text += f"📊 Total: {total_positions}"
+                            
+                            if failed_count > 0:
+                                notification_text += f"\n\nFailed positions:\n"
+                                for failure in results['failed']:
+                                    notification_text += f"• {failure['symbol']}: {failure['error']}\n"
+                            
                             await self.bot.telegram.send_notification(
-                                "🚨 PANIC SELL EXECUTED",
-                                f"Emergency sell of {positions_closed} positions completed",
-                                "🔴"
+                                "🚨 PANIC SELL RESULTS",
+                                notification_text,
+                                "🔴" if failed_count == 0 else "💀"
                             )
                         
-                        message = f"🚨 PANIC SELL COMPLETED: {positions_closed} positions sold"
+                        # Broadcast the panic sell event with detailed results
+                        await self.websocket_manager.broadcast({
+                            "type": "panic_sell",
+                            "data": {
+                                "message": message,
+                                "positions_closed": str(successful_count),
+                                "positions_failed": str(failed_count),
+                                "total_positions": str(total_positions),
+                                "failed_details": results['failed']
+                            }
+                        })
+                        
+                        return {
+                            "message": message, 
+                            "positions_closed": str(successful_count),
+                            "positions_failed": str(failed_count),
+                            "total_positions": str(total_positions)
+                        }
                     else:
                         message = "No active positions to sell"
                         logger.info("Panic sell requested but no active positions found")
+                        
+                        # Broadcast the panic sell event
+                        await self.websocket_manager.broadcast({
+                            "type": "panic_sell",
+                            "data": {
+                                "message": message,
+                                "positions_closed": "0",
+                                "positions_failed": "0",
+                                "total_positions": "0"
+                            }
+                        })
+                        
+                        return {"message": message, "positions_closed": "0", "positions_failed": "0", "total_positions": "0"}
                 
                 else:
                     message = "Bot not running - no positions to close"
                     logger.warning("Panic sell requested but bot is not running")
-                
-                # Broadcast the panic sell event
-                await self.websocket_manager.broadcast({
-                    "type": "panic_sell",
-                    "data": {
-                        "message": message,
-                        "positions_closed": str(positions_closed)
-                    }
-                })
-                
-                return {"message": message, "positions_closed": str(positions_closed)}
+                    
+                    # Broadcast the panic sell event
+                    await self.websocket_manager.broadcast({
+                        "type": "panic_sell",
+                        "data": {
+                            "message": message,
+                            "positions_closed": "0",
+                            "positions_failed": "0",
+                            "total_positions": "0"
+                        }
+                    })
+                    
+                    return {"message": message, "positions_closed": "0", "positions_failed": "0", "total_positions": "0"}
                 
             except Exception as e:
                 error_msg = f"Error executing panic sell: {str(e)}"
@@ -622,7 +778,7 @@ class SnipperBotAPI:
         return positions
     
     def _get_recent_trades(self, limit: int = 50) -> List[TradeInfo]:
-        """Get recent trades from database"""
+        """Get recent trades from database (excluding simulated trades)"""
         trades = []
         
         if not self.db:
@@ -635,6 +791,7 @@ class SnipperBotAPI:
                     SELECT id, symbol, side, quantity, price, total_cost, timestamp, 
                            status, profit_loss, close_price, close_time
                     FROM trades 
+                    WHERE listing_id IS NOT NULL
                     ORDER BY timestamp DESC 
                     LIMIT ?
                 ''', (limit,))
@@ -774,7 +931,21 @@ class ConfigPersistence:
     
     def get_default_config(self) -> BotStartConfig:
         """Get default configuration"""
-        return BotStartConfig()
+        # Check if simulation is enabled via environment or command line
+        import os
+        simulate_new_listings = os.getenv('SIMULATE_NEW_LISTINGS', 'false').lower() == 'true'
+        
+        # Also check if the web server was started with simulation enabled
+        # by checking if the API instance has a config with simulation enabled
+        if hasattr(api, 'config') and api.config and api.config.SIMULATION_ENABLED:
+            simulate_new_listings = True
+        
+        return BotStartConfig(
+            simulate_new_listings=simulate_new_listings,
+            simulation_interval_seconds=10,  # Use the updated default
+            testnet=True,  # Default to testnet for safety
+            enable_notifications=True  # Default to enabled
+        )
 
 
 # Global API instance

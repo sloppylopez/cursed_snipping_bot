@@ -18,8 +18,8 @@ from ..utils.telegram import TelegramNotifier, ConsentManager
 class FastTradingBot:
     def __init__(self, config: OptimizedConfig):
         self.config = config
-        self.client = FastBinanceClient(config.BINANCE_API_KEY, config.BINANCE_SECRET_KEY, config)
         self.db = TradeDatabase(config.DATABASE_FILE)
+        self.client = FastBinanceClient(config.BINANCE_API_KEY, config.BINANCE_SECRET_KEY, config, self.db)
         self.strategy = FastTradingStrategy(self.client, self.db, config, self)
         self.running = False
         
@@ -62,23 +62,43 @@ class FastTradingBot:
             # Set up new listing callback
             self.client.add_new_listing_callback(self.strategy.handle_new_listing)
             
-            # Load existing positions from database
+            # Load existing positions from database (respecting consent settings)
             open_trades = self.db.get_open_trades()
+            loaded_count = 0
+            skipped_count = 0
+            
             for trade in open_trades:
                 symbol = trade['symbol']
                 entry_price = trade['price']
-                self.strategy.active_positions[symbol] = {
-                    'entry_price': entry_price,
-                    'quantity': trade['quantity'],
-                    'order_id': trade.get('id'),
-                    'entry_time': time.time()
-                }
                 
-                # Initialize position peak tracking for loaded positions
-                self.strategy.position_peaks[symbol] = entry_price
-                logger.info(f"   🔧 Loaded position {symbol} with peak tracking initialized at ${entry_price:.6f}")
+                # Check if consent is required and if this position should be loaded
+                should_load = True
+                if self.config.REQUIRE_BUY_CONSENT:
+                    # For positions loaded from database, we can't verify if consent was given
+                    # So we skip loading them to be safe
+                    should_load = False
+                    logger.warning(f"   ⚠️ Skipping position {symbol} - consent required but can't verify approval")
+                
+                if should_load:
+                    self.strategy.active_positions[symbol] = {
+                        'entry_price': entry_price,
+                        'quantity': trade['quantity'],
+                        'order_id': trade.get('id'),
+                        'entry_time': time.time()
+                    }
+                    
+                    # Initialize position peak tracking for loaded positions
+                    self.strategy.position_peaks[symbol] = entry_price
+                    logger.info(f"   🔧 Loaded position {symbol} with peak tracking initialized at ${entry_price:.6f}")
+                    loaded_count += 1
+                else:
+                    skipped_count += 1
             
-            logger.info(f"Loaded {len(self.strategy.active_positions)} existing positions")
+            if loaded_count > 0:
+                logger.info(f"Loaded {loaded_count} existing positions")
+            if skipped_count > 0:
+                logger.warning(f"Skipped {skipped_count} positions due to consent requirements")
+                logger.warning("Consider cleaning the database if you want to remove old unapproved positions")
             
             return True
             
@@ -104,13 +124,6 @@ class FastTradingBot:
                     for listing in new_listings:
                         symbol = listing['symbol']
                         logger.info(f"   📈 New Listing: {symbol}")
-                
-                # Send notifications for new listings
-                for listing in new_listings:
-                    symbol = listing['symbol']
-                    price = float(listing.get('price', 0))
-                    volume_24h = float(listing.get('volume', 0))
-                    await self.notify_new_listing(symbol, price, volume_24h)
                 
                 # Process listings in parallel for speed
                 tasks = []
@@ -319,7 +332,37 @@ class FastTradingBot:
             # Check if we should force close positions on shutdown
             if self.config.FORCE_CLOSE_ON_SHUTDOWN:
                 logger.warning("⚠️ FORCE_CLOSE_ON_SHUTDOWN enabled - closing all positions")
-                await self.strategy.close_all_positions()
+                results = await self.strategy.close_all_positions()
+                
+                successful_count = len(results['successful'])
+                failed_count = len(results['failed'])
+                total_positions = results['total_positions']
+                
+                if successful_count > 0:
+                    logger.info(f"✅ Shutdown: {successful_count} positions closed successfully")
+                
+                if failed_count > 0:
+                    logger.error(f"❌ Shutdown: {failed_count} positions failed to close")
+                    for failure in results['failed']:
+                        logger.error(f"   • {failure['symbol']}: {failure['error']}")
+                    
+                    # Send notification about failed positions
+                    if self.config.ENABLE_NOTIFICATIONS and self.telegram.enabled:
+                        notification_text = f"Shutdown position closure results:\n"
+                        notification_text += f"✅ Successful: {successful_count}\n"
+                        notification_text += f"❌ Failed: {failed_count}\n"
+                        notification_text += f"📊 Total: {total_positions}"
+                        
+                        if failed_count > 0:
+                            notification_text += f"\n\nFailed positions:\n"
+                            for failure in results['failed']:
+                                notification_text += f"• {failure['symbol']}: {failure['error']}\n"
+                        
+                        await self.telegram.send_notification(
+                            "🛑 SHUTDOWN POSITION CLOSURE",
+                            notification_text,
+                            "⚠️" if failed_count > 0 else "🔴"
+                        )
             else:
                 logger.info("✅ Keeping positions open on shutdown (FORCE_CLOSE_ON_SHUTDOWN=false)")
                 # Just log current positions without closing them

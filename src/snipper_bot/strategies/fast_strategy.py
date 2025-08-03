@@ -1,6 +1,7 @@
 import asyncio
 import time
 import functools
+import sqlite3
 from typing import Dict, List, Optional
 from loguru import logger
 from ..core.database import TradeDatabase
@@ -210,6 +211,9 @@ class FastTradingStrategy:
                 if self.bot and not self.config.REQUIRE_BUY_CONSENT:
                     await self.bot.notify_trade(symbol, "BUY", current_price, quantity, "New Listing (SIMULATION)")
                 
+                # Record trade in database
+                trade_id = await self.record_trade_async(symbol, "BUY", quantity, current_price, listing_data)
+                
                 # Add to active positions for monitoring
                 self.active_positions[symbol] = {
                     'symbol': symbol,
@@ -217,7 +221,8 @@ class FastTradingStrategy:
                     'entry_price': current_price,
                     'entry_time': time.time(),
                     'order_id': simulated_order['orderId'],
-                    'simulated': True
+                    'simulated': True,
+                    'trade_id': trade_id
                 }
                 
                 return simulated_order
@@ -229,6 +234,9 @@ class FastTradingStrategy:
             if order:
                 logger.info(f"✅ Order placed successfully: {order.get('orderId', 'N/A')}")
                 
+                # Record trade in database
+                trade_id = await self.record_trade_async(symbol, "BUY", quantity, current_price, listing_data)
+                
                 # Send Telegram notification for successful buy (when consent not required)
                 if self.bot and not self.config.REQUIRE_BUY_CONSENT:
                     await self.bot.notify_trade(symbol, "BUY", current_price, quantity, "New Listing")
@@ -239,7 +247,8 @@ class FastTradingStrategy:
                     'quantity': quantity,
                     'entry_price': current_price,
                     'entry_time': time.time(),
-                    'order_id': order.get('orderId', 'N/A')
+                    'order_id': order.get('orderId', 'N/A'),
+                    'trade_id': trade_id
                 }
                 
                 return order
@@ -255,13 +264,47 @@ class FastTradingStrategy:
         """Record trade synchronously"""
         try:
             total_cost = quantity * price
-            listing_id = self.db.add_new_listing(
-                symbol=symbol,
-                base_asset=listing_data.get('base_asset', ''),
-                quote_asset=listing_data.get('quote_asset', ''),
-                initial_price=price
-            )
+            is_simulated = listing_data.get('simulated', False)
+            
+            # For simulated trades, don't create listings in database
+            if is_simulated:
+                logger.info(f"🎭 Recording simulated trade for {symbol} (no listing entry)")
+                # Record trade without listing_id for simulated trades
+                trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, None)
+                logger.info(f"📝 Recorded simulated trade {trade_id} for {symbol}")
+                return trade_id
+            
+            # For real trades, get existing listing ID or create new one
+            try:
+                # Try to get existing listing first
+                with sqlite3.connect(self.db.db_file) as conn:
+                    cursor = conn.cursor()
+                    cursor.execute("SELECT id FROM new_listings WHERE symbol = ?", (symbol,))
+                    result = cursor.fetchone()
+                    if result:
+                        listing_id = result[0]
+                        logger.debug(f"Using existing listing ID {listing_id} for {symbol}")
+                    else:
+                        # Create new listing if it doesn't exist
+                        listing_id = self.db.add_new_listing(
+                            symbol=symbol,
+                            base_asset=listing_data.get('base_asset', ''),
+                            quote_asset=listing_data.get('quote_asset', ''),
+                            initial_price=price
+                        )
+                        logger.debug(f"Created new listing ID {listing_id} for {symbol}")
+            except Exception as e:
+                logger.error(f"Error getting/creating listing for {symbol}: {e}")
+                # Fallback: create new listing
+                listing_id = self.db.add_new_listing(
+                    symbol=symbol,
+                    base_asset=listing_data.get('base_asset', ''),
+                    quote_asset=listing_data.get('quote_asset', ''),
+                    initial_price=price
+                )
+            
             trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, listing_id)
+            logger.info(f"📝 Recorded trade {trade_id} for {symbol} (listing_id: {listing_id})")
             return trade_id
         except Exception as e:
             logger.error(f"Error recording trade: {e}")
@@ -549,15 +592,48 @@ class FastTradingStrategy:
                 logger.info(f"   ❌ TRADE REJECTED: {symbol} did not meet criteria")
                 return
             
-            # Add to database
-            listing_id = self.db.add_new_listing(
-                symbol=symbol,
-                base_asset=listing_data.get('base_asset', ''),
-                quote_asset=listing_data.get('quote_asset', ''),
-                initial_price=listing_data.get('initial_price')
-            )
+            # Add ALL listings to database first (both real and simulated)
+            listing_id = None
+            if not is_simulated:
+                listing_id = self.db.add_new_listing(
+                    symbol=symbol,
+                    base_asset=listing_data.get('base_asset', ''),
+                    quote_asset=listing_data.get('quote_asset', ''),
+                    initial_price=listing_data.get('initial_price')
+                )
+                logger.info(f"   📝 Added to database with ID: {listing_id}")
+            else:
+                # Add simulated listings to database so they appear in dashboard
+                listing_id = self.db.add_new_listing(
+                    symbol=symbol,
+                    base_asset=listing_data.get('base_asset', ''),
+                    quote_asset=listing_data.get('quote_asset', ''),
+                    initial_price=listing_data.get('initial_price')
+                )
+                logger.info(f"   🎭 Added simulated listing to database with ID: {listing_id}")
             
-            logger.info(f"   📝 Added to database with ID: {listing_id}")
+            # For simulated listings, validate price before proceeding with trade
+            if is_simulated and symbol not in ['TESTUSDC', 'FAKEUSDC']:
+                # Try to get real price from Binance for real testnet tokens
+                real_price = await self.client.get_symbol_price(symbol)
+                if not real_price:
+                    logger.warning(f"   ❌ Cannot get price for {symbol} from Binance - skipping trade but listing is in database")
+                    # Still send Telegram notification since listing is in database
+                    if self.bot:
+                        price = listing_data.get('initial_price', 0)
+                        volume_24h = listing_data.get('volume_24h', 0)
+                        await self.bot.notify_new_listing(symbol, price, volume_24h)
+                    return
+                else:
+                    logger.info(f"   ✅ Validated {symbol} price from Binance: ${real_price:.4f}")
+                    # Update the listing data with real price
+                    listing_data['initial_price'] = real_price
+            
+            # Send Telegram notification for new listing (only after price validation passed)
+            if self.bot:
+                price = listing_data.get('initial_price', 0)
+                volume_24h = listing_data.get('volume_24h', 0)
+                await self.bot.notify_new_listing(symbol, price, volume_24h)
             
             # Execute buy order
             logger.info(f"   🚀 PROCEEDING WITH TRADE EXECUTION...")
@@ -584,13 +660,70 @@ class FastTradingStrategy:
         return self.active_positions.copy()
     
     async def close_all_positions(self):
-        """Close all active positions"""
+        """Close all active positions and return results"""
+        results = {
+            'successful': [],
+            'failed': [],
+            'total_positions': 0
+        }
+        
         try:
             symbols = list(self.active_positions.keys())
+            results['total_positions'] = len(symbols)
+            
+            if not symbols:
+                return results
+            
+            logger.warning(f"🚨 Closing {len(symbols)} positions: {', '.join(symbols)}")
+            
             for symbol in symbols:
-                current_price = await self.client.get_symbol_price(symbol)
-                if current_price:
-                    # Skip consent for shutdown - force close positions
-                    await self.execute_sell_order(symbol, 'SHUTDOWN_CLOSE', current_price, skip_consent=True)
+                try:
+                    current_price = await self.client.get_symbol_price(symbol)
+                    if current_price:
+                        # Skip consent for shutdown - force close positions
+                        await self.execute_sell_order(symbol, 'SHUTDOWN_CLOSE', current_price, skip_consent=True)
+                        results['successful'].append(symbol)
+                        logger.info(f"✅ Successfully closed position: {symbol}")
+                    else:
+                        error_msg = f"Could not get current price for {symbol}"
+                        logger.error(f"❌ Failed to close {symbol}: {error_msg}")
+                        results['failed'].append({'symbol': symbol, 'error': error_msg})
+                        
+                        # Send individual error notification to Telegram
+                        if self.bot and self.bot.telegram:
+                            try:
+                                await self.bot.telegram.send_notification(
+                                    "❌ PANIC SELL FAILED",
+                                    f"Failed to close position {symbol}: {error_msg}",
+                                    "❌"
+                                )
+                            except Exception as notify_error:
+                                logger.error(f"Failed to send Telegram notification for {symbol}: {notify_error}")
+                        
+                except Exception as e:
+                    error_msg = f"Error closing position {symbol}: {str(e)}"
+                    logger.error(f"❌ Failed to close {symbol}: {error_msg}")
+                    results['failed'].append({'symbol': symbol, 'error': str(e)})
+                    
+                    # Send individual error notification to Telegram
+                    if self.bot and self.bot.telegram:
+                        try:
+                            await self.bot.telegram.send_notification(
+                                "❌ PANIC SELL FAILED",
+                                f"Failed to close position {symbol}: {str(e)}",
+                                "❌"
+                            )
+                        except Exception as notify_error:
+                            logger.error(f"Failed to send Telegram notification for {symbol}: {notify_error}")
+                            
         except Exception as e:
-            logger.error(f"Error closing all positions: {e}") 
+            error_msg = f"Error in close_all_positions: {str(e)}"
+            logger.error(error_msg)
+            results['failed'].append({'symbol': 'UNKNOWN', 'error': error_msg})
+        
+        # Log summary
+        successful_count = len(results['successful'])
+        failed_count = len(results['failed'])
+        logger.warning(f"🚨 PANIC SELL SUMMARY: {successful_count} successful, {failed_count} failed")
+        
+        return results 
