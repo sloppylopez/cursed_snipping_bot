@@ -6,6 +6,7 @@ Provides real-time dashboard, API endpoints, and bot controls
 
 import asyncio
 import json
+import math
 import os
 import sqlite3
 import time
@@ -181,6 +182,15 @@ class SnipperBotAPI:
     
     def _setup_routes(self):
         """Setup all API routes"""
+        
+        # Global exception handler for unhandled errors
+        @self.app.exception_handler(Exception)
+        async def global_exception_handler(request: Request, exc: Exception):
+            logger.error(f"Unhandled exception in {request.url}: {exc}")
+            logger.error(f"Exception type: {type(exc)}")
+            import traceback
+            logger.error(f"Traceback: {traceback.format_exc()}")
+            return {"error": "Internal server error", "detail": str(exc)}
         
         @self.app.get("/", response_class=HTMLResponse)
         async def dashboard(request: Request):
@@ -838,21 +848,40 @@ class SnipperBotAPI:
                 raise HTTPException(status_code=500, detail=error_msg)
 
         @self.app.post("/api/position/stop-loss/{symbol}")
-        async def set_stop_loss(symbol: str, request: StopLossRequest) -> Dict[str, str]:
+        async def set_stop_loss(symbol: str, request: StopLossRequest) -> Dict[str, Any]:
             """Set a stop loss for a specific position"""
+            logger.info(f"🛑 Setting stop loss for {symbol}: {request}")
             try:
-                if not self.bot or not self.bot.strategy:
-                    raise HTTPException(status_code=400, detail="Bot not running")
+                # Check if bot is running
+                logger.info(f"Checking bot status: bot={self.bot is not None}, strategy={self.bot.strategy is not None if self.bot else None}")
+                if not self.bot:
+                    raise HTTPException(status_code=400, detail="Bot not initialized")
                 
-                active_positions = self.bot.strategy.get_active_positions()
+                if not self.bot.strategy:
+                    raise HTTPException(status_code=400, detail="Bot strategy not initialized")
+                
+                # Get active positions
+                try:
+                    logger.info(f"Getting active positions from strategy...")
+                    active_positions = self.bot.strategy.get_active_positions()
+                    logger.info(f"Active positions: {list(active_positions.keys()) if active_positions else 'None'}")
+                except Exception as e:
+                    logger.error(f"Error getting active positions: {e}")
+                    raise HTTPException(status_code=500, detail=f"Error accessing bot strategy: {str(e)}")
+                
                 if symbol not in active_positions:
+                    logger.warning(f"Position {symbol} not found in active positions: {list(active_positions.keys())}")
                     raise HTTPException(status_code=404, detail=f"Position {symbol} not found")
                 
                 position = active_positions[symbol]
+                logger.info(f"Found position: {position}")
                 entry_price = position['entry_price']
+                logger.info(f"Entry price: {entry_price}")
                 
                 # If using default, get the global config value
                 if request.use_default:
+                    if not hasattr(self.bot, 'config') or not self.bot.config:
+                        raise HTTPException(status_code=500, detail="Bot configuration not available")
                     stop_loss_percentage = self.bot.config.STOP_LOSS_PERCENTAGE
                     logger.info(f"Using default stop loss for {symbol}: {stop_loss_percentage}%")
                 else:
@@ -863,23 +892,37 @@ class SnipperBotAPI:
                 
                 # Calculate stop loss price (entry price - stop loss percentage)
                 stop_loss_price = entry_price * (1 - stop_loss_percentage / 100)
+                logger.info(f"Calculated stop loss price: {stop_loss_price} (entry: {entry_price}, percentage: {stop_loss_percentage})")
                 
                 # Store the stop loss in the position data
-                self.bot.strategy.active_positions[symbol]['stop_loss_price'] = stop_loss_price
-                self.bot.strategy.active_positions[symbol]['stop_loss_percentage'] = stop_loss_percentage
+                try:
+                    self.bot.strategy.active_positions[symbol]['stop_loss_price'] = stop_loss_price
+                    self.bot.strategy.active_positions[symbol]['stop_loss_percentage'] = stop_loss_percentage
+                    logger.info(f"Stored stop loss in position data")
+                except Exception as e:
+                    logger.error(f"Error storing stop loss in position data: {e}")
+                    raise HTTPException(status_code=500, detail=f"Error updating position data: {str(e)}")
                 
                 # Save to database for persistence (only if not using default)
                 if not request.use_default:
                     if hasattr(self.bot, 'database') and self.bot.database:
-                        success = self.bot.database.save_position_stop_loss(
-                            symbol, stop_loss_percentage, stop_loss_price, entry_price
-                        )
-                        if not success:
-                            logger.warning(f"Failed to save stop loss to database for {symbol}")
+                        try:
+                            success = self.bot.database.save_position_stop_loss(
+                                symbol, stop_loss_percentage, stop_loss_price, entry_price
+                            )
+                            if not success:
+                                logger.warning(f"Failed to save stop loss to database for {symbol}")
+                        except Exception as e:
+                            logger.error(f"Database error saving stop loss for {symbol}: {e}")
+                            # Don't fail the request, just log the error
                 else:
                     # If using default, remove any custom stop loss from database
                     if hasattr(self.bot, 'database') and self.bot.database:
-                        self.bot.database.deactivate_position_stop_loss(symbol)
+                        try:
+                            self.bot.database.deactivate_position_stop_loss(symbol)
+                        except Exception as e:
+                            logger.error(f"Database error deactivating stop loss for {symbol}: {e}")
+                            # Don't fail the request, just log the error
                 
                 # Determine message based on whether using default or custom
                 if request.use_default:
@@ -891,36 +934,70 @@ class SnipperBotAPI:
                 
                 # Send notification
                 if self.bot.telegram:
-                    await self.bot.telegram.send_notification(
-                        "🛑 STOP LOSS SET",
-                        f"Position: {symbol}\nStop Loss: {stop_loss_percentage}%\nPrice: ${stop_loss_price:.6f}\nType: {'Default' if request.use_default else 'Custom'}",
-                        "🛑"
-                    )
+                    try:
+                        await self.bot.telegram.send_notification(
+                            "🛡️ STOP LOSS PROTECTION SET",
+                            f"Position: {symbol}\nStop Loss: {stop_loss_percentage}%\nPrice: ${stop_loss_price:.6f}\nType: {'Default' if request.use_default else 'Custom'}",
+                            "✅"
+                        )
+                    except Exception as e:
+                        logger.error(f"Failed to send Telegram notification: {e}")
+                        # Don't fail the request, just log the error
                 
                 # Broadcast the stop loss event
-                await self.websocket_manager.broadcast({
-                    "type": "stop_loss_set",
-                    "data": {
-                        "symbol": symbol,
-                        "stop_loss_percentage": stop_loss_percentage,
-                        "stop_loss_price": stop_loss_price,
-                        "use_default": request.use_default,
-                        "message": message
-                    }
-                })
+                try:
+                    await self.websocket_manager.broadcast({
+                        "type": "stop_loss_set",
+                        "data": {
+                            "symbol": symbol,
+                            "stop_loss_percentage": stop_loss_percentage,
+                            "stop_loss_price": stop_loss_price,
+                            "use_default": request.use_default,
+                            "message": message
+                        }
+                    })
+                    logger.info("WebSocket broadcast sent successfully")
+                except Exception as e:
+                    logger.error(f"Failed to broadcast WebSocket message: {e}")
+                    # Don't fail the request, just log the error
                 
-                return {
-                    "message": message,
-                    "stop_loss_price": stop_loss_price,
-                    "stop_loss_percentage": stop_loss_percentage,
-                    "use_default": request.use_default
-                }
+                # Ensure all values are JSON serializable
+                logger.info(f"Preparing response: message='{message}', stop_loss_price={stop_loss_price}, stop_loss_percentage={stop_loss_percentage}, use_default={request.use_default}")
+                try:
+                    # Test with a simple response first
+                    test_response = {"message": "Test response"}
+                    logger.info(f"Testing simple response: {test_response}")
+                    
+                    response_data = {
+                        "message": str(message),
+                        "stop_loss_price": float(stop_loss_price) if not (math.isnan(stop_loss_price) or math.isinf(stop_loss_price)) else 0.0,
+                        "stop_loss_percentage": float(stop_loss_percentage) if not (math.isnan(stop_loss_percentage) or math.isinf(stop_loss_percentage)) else 0.0,
+                        "use_default": bool(request.use_default)
+                    }
+                    logger.info(f"Response data prepared: {response_data}")
+                    
+                    # Test JSON serialization
+                    import json
+                    json_str = json.dumps(response_data)
+                    logger.info(f"JSON serialization test successful: {json_str}")
+                    
+                    return response_data
+                except (ValueError, TypeError, OverflowError) as e:
+                    logger.error(f"JSON serialization error: {e}")
+                    raise HTTPException(status_code=500, detail=f"Error serializing response: {str(e)}")
+                except Exception as e:
+                    logger.error(f"Unexpected error in response preparation: {e}")
+                    import traceback
+                    logger.error(f"Traceback: {traceback.format_exc()}")
+                    raise HTTPException(status_code=500, detail=f"Error preparing response: {str(e)}")
                 
             except HTTPException:
                 raise
             except Exception as e:
                 error_msg = f"Error setting stop loss for {symbol}: {str(e)}"
                 logger.error(error_msg)
+                import traceback
+                logger.error(f"Full traceback: {traceback.format_exc()}")
                 raise HTTPException(status_code=500, detail=error_msg)
         
         @self.app.get("/api/listings")
