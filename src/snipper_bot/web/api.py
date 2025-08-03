@@ -447,6 +447,15 @@ class SnipperBotAPI:
                 
                 # Create and start the bot
                 self.bot = FastTradingBot(config)
+                
+                # Set up WebSocket callback for real-time notifications
+                async def websocket_notification_callback(message_type: str, data: dict):
+                    await self.websocket_manager.broadcast({
+                        "type": message_type,
+                        "data": data
+                    })
+                
+                self.bot.strategy.set_websocket_callback(websocket_notification_callback)
                 self.bot_task = asyncio.create_task(self.bot.run())
                 
                 # Log the configuration

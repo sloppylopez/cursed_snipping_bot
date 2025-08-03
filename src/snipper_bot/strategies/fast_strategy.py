@@ -18,6 +18,21 @@ class FastTradingStrategy:
         # Smart profit taking tracking
         self.position_peaks = {}  # Track highest price for each position
         self.partial_sales = {}   # Track partial sales for each position
+        
+        # WebSocket callback for real-time updates
+        self.websocket_callback = None
+    
+    def set_websocket_callback(self, callback):
+        """Set callback for WebSocket notifications"""
+        self.websocket_callback = callback
+    
+    async def _notify_websocket(self, message_type: str, data: dict):
+        """Notify WebSocket clients of events"""
+        if self.websocket_callback:
+            try:
+                await self.websocket_callback(message_type, data)
+            except Exception as e:
+                logger.warning(f"Failed to send WebSocket notification: {e}")
     
     def _handle_trade_error(self, operation: str, symbol: str = "", error: Exception = None):
         """Global error handler for all trade operations"""
@@ -225,6 +240,17 @@ class FastTradingStrategy:
                     'trade_id': trade_id
                 }
                 
+                # Send WebSocket notification for successful trade execution
+                asyncio.create_task(self._notify_websocket('trade_executed', {
+                    'symbol': symbol,
+                    'side': 'BUY',
+                    'quantity': quantity,
+                    'price': current_price,
+                    'total_cost': quantity * current_price,
+                    'trade_id': trade_id,
+                    'simulated': True
+                }))
+                
                 return simulated_order
             
             # Place actual order for real listings
@@ -250,6 +276,17 @@ class FastTradingStrategy:
                     'order_id': order.get('orderId', 'N/A'),
                     'trade_id': trade_id
                 }
+                
+                # Send WebSocket notification for successful trade execution
+                asyncio.create_task(self._notify_websocket('trade_executed', {
+                    'symbol': symbol,
+                    'side': 'BUY',
+                    'quantity': quantity,
+                    'price': current_price,
+                    'total_cost': quantity * current_price,
+                    'trade_id': trade_id,
+                    'simulated': False
+                }))
                 
                 return order
             else:
@@ -305,6 +342,17 @@ class FastTradingStrategy:
             
             trade_id = self.db.record_trade(symbol, side, quantity, price, total_cost, listing_id)
             logger.info(f"📝 Recorded trade {trade_id} for {symbol} (listing_id: {listing_id})")
+            
+            # Notify WebSocket clients of new trade
+            asyncio.create_task(self._notify_websocket('new_trade', {
+                'symbol': symbol,
+                'side': side,
+                'quantity': quantity,
+                'price': price,
+                'total_cost': total_cost,
+                'trade_id': trade_id
+            }))
+            
             return trade_id
         except Exception as e:
             logger.error(f"Error recording trade: {e}")
@@ -613,27 +661,41 @@ class FastTradingStrategy:
                 logger.info(f"   🎭 Added simulated listing to database with ID: {listing_id}")
             
             # For simulated listings, validate price before proceeding with trade
-            if is_simulated and symbol not in ['TESTUSDC', 'FAKEUSDC']:
-                # Try to get real price from Binance for real testnet tokens
-                real_price = await self.client.get_symbol_price(symbol)
-                if not real_price:
-                    logger.warning(f"   ❌ Cannot get price for {symbol} from Binance - skipping trade but listing is in database")
-                    # Still send Telegram notification since listing is in database
-                    if self.bot:
-                        price = listing_data.get('initial_price', 0)
-                        volume_24h = listing_data.get('volume_24h', 0)
-                        await self.bot.notify_new_listing(symbol, price, volume_24h)
-                    return
+            price_validation_passed = True
+            if is_simulated:
+                # For TESTUSDC and FAKEUSDC, we know they can't get prices from Binance
+                if symbol in ['TESTUSDC', 'FAKEUSDC']:
+                    logger.warning(f"   ❌ {symbol} cannot get price from Binance - skipping trade and Telegram notification")
+                    price_validation_passed = False
                 else:
-                    logger.info(f"   ✅ Validated {symbol} price from Binance: ${real_price:.4f}")
-                    # Update the listing data with real price
-                    listing_data['initial_price'] = real_price
+                    # Try to get real price from Binance for real testnet tokens
+                    real_price = await self.client.get_symbol_price(symbol)
+                    if not real_price:
+                        logger.warning(f"   ❌ Cannot get price for {symbol} from Binance - skipping trade and Telegram notification")
+                        price_validation_passed = False
+                    else:
+                        logger.info(f"   ✅ Validated {symbol} price from Binance: ${real_price:.4f}")
+                        # Update the listing data with real price
+                        listing_data['initial_price'] = real_price
             
-            # Send Telegram notification for new listing (only after price validation passed)
-            if self.bot:
+            # Send Telegram notification for new listing (only if price validation passed)
+            if self.bot and price_validation_passed:
                 price = listing_data.get('initial_price', 0)
                 volume_24h = listing_data.get('volume_24h', 0)
                 await self.bot.notify_new_listing(symbol, price, volume_24h)
+            elif not price_validation_passed:
+                logger.info(f"   📱 Skipping Telegram notification for {symbol} - price validation failed")
+                return
+            
+            # Send WebSocket notification for new listing (after it's added to database)
+            asyncio.create_task(self._notify_websocket('new_listing', {
+                'symbol': symbol,
+                'base_asset': listing_data.get('base_asset', ''),
+                'quote_asset': listing_data.get('quote_asset', ''),
+                'initial_price': listing_data.get('initial_price'),
+                'listing_id': listing_id,
+                'simulated': is_simulated
+            }))
             
             # Execute buy order
             logger.info(f"   🚀 PROCEEDING WITH TRADE EXECUTION...")

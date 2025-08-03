@@ -175,6 +175,17 @@ class SnipperBotDashboard {
             case 'new_trade':
                 this.showNotification(`New trade: ${data.data.symbol}`, 'info');
                 this.loadTrades();
+                this.loadListings();  // Also reload listings to show new listing in Recent Listings
+                break;
+            case 'new_listing':
+                this.showNotification(`New listing detected: ${data.data.symbol}`, 'info');
+                this.loadListings();  // Reload listings to show the new listing
+                break;
+            case 'trade_executed':
+                this.showNotification(`Trade executed: ${data.data.symbol} ${data.data.side}`, 'success');
+                this.loadTrades();
+                this.loadPositions();  // Reload positions to show new position
+                this.loadListings();   // Reload listings to ensure they're up to date
                 break;
             case 'panic_sell':
                 // Show detailed notification based on results
