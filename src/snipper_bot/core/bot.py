@@ -98,7 +98,11 @@ class FastTradingBot:
                 logger.info(f"Loaded {loaded_count} existing positions")
             if skipped_count > 0:
                 logger.warning(f"Skipped {skipped_count} positions due to consent requirements")
-                logger.warning("Consider cleaning the database if you want to remove old unapproved positions")
+            
+            # Load persisted stop losses for active positions
+            await self.strategy.load_persisted_stop_losses()
+            
+            logger.warning("Consider cleaning the database if you want to remove old unapproved positions")
             
             return True
             

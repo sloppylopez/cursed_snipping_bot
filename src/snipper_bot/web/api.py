@@ -114,6 +114,12 @@ class PositionInfo(BaseModel):
     pnl_percentage: float
     pnl_usdc: float
     entry_time: str
+    is_simulated: bool = False
+
+class StopLossRequest(BaseModel):
+    """Stop loss request model"""
+    stop_loss_percentage: float
+    use_default: bool = False
 
 
 class WebSocketManager:
@@ -693,6 +699,215 @@ class SnipperBotAPI:
                     pass  # Don't let notification errors prevent the response
                 
                 raise HTTPException(status_code=500, detail=error_msg)
+
+        @self.app.post("/api/position/close/{symbol}")
+        async def close_position(symbol: str) -> Dict[str, str]:
+            """Close a specific position"""
+            try:
+                if not self.bot or not self.bot.strategy:
+                    raise HTTPException(status_code=400, detail="Bot not running")
+                
+                active_positions = self.bot.strategy.get_active_positions()
+                if symbol not in active_positions:
+                    raise HTTPException(status_code=404, detail=f"Position {symbol} not found")
+                
+                position = active_positions[symbol]
+                
+                # Check if this is a simulated position
+                is_simulated = position.get('simulated', False)
+                
+                if is_simulated:
+                    logger.info(f"🎭 Closing simulated position: {symbol}")
+                    # For simulated positions, just remove from active positions and update database
+                    # without trying to place a real order
+                    
+                    # Calculate P&L for simulated position
+                    current_price = position.get('entry_price', 0)  # Use entry price for simulated
+                    entry_price = position['entry_price']
+                    quantity = position['quantity']
+                    profit_loss = (current_price - entry_price) * quantity
+                    profit_loss_pct = ((current_price - entry_price) / entry_price) * 100
+                    
+                    # Get the listing_id from the original BUY trade
+                    listing_id = None
+                    try:
+                        with sqlite3.connect(self.bot.strategy.db.db_file) as conn:
+                            cursor = conn.cursor()
+                            cursor.execute("SELECT listing_id FROM trades WHERE symbol = ? AND side = 'BUY' AND status = 'open' ORDER BY timestamp DESC LIMIT 1", (symbol,))
+                            result = cursor.fetchone()
+                            if result:
+                                listing_id = result[0]
+                                logger.info(f"Found listing_id {listing_id} for original BUY trade of {symbol}")
+                    except Exception as e:
+                        logger.error(f"Error getting listing_id for SELL trade {symbol}: {e}")
+                    
+                    # Record the SELL trade as a separate entry
+                    total_sell_value = quantity * current_price
+                    sell_listing_data = {
+                        'simulated': True,
+                        'base_asset': symbol.replace('USDC', ''),
+                        'quote_asset': 'USDC'
+                    }
+                    
+                    # Record SELL trade with P&L and listing_id from original BUY trade
+                    if self.bot.config.ASYNC_DATABASE:
+                        asyncio.create_task(self.bot.strategy.record_sell_trade_async(symbol, quantity, current_price, total_sell_value, profit_loss, sell_listing_data, listing_id))
+                    else:
+                        self.bot.strategy.record_sell_trade_sync(symbol, quantity, current_price, total_sell_value, profit_loss, sell_listing_data, listing_id)
+                    
+                    # Update the original BUY trade status to 'closed' and add P&L
+                    if self.bot.config.ASYNC_DATABASE:
+                        asyncio.create_task(self.bot.strategy.update_trade_status_async(symbol, 'closed', current_price, profit_loss))
+                    else:
+                        self.bot.strategy.update_trade_status_sync(symbol, 'closed', current_price, profit_loss)
+                    
+                    # Send Telegram notification for simulated close
+                    if self.bot:
+                        if profit_loss >= 0:
+                            await self.bot.notify_profit(symbol, profit_loss_pct, profit_loss, 'MANUAL_CLOSE (SIMULATED)')
+                        else:
+                            await self.bot.notify_loss(symbol, profit_loss_pct, abs(profit_loss), 'MANUAL_CLOSE (SIMULATED)')
+                    
+                    # Remove from active positions
+                    del self.bot.strategy.active_positions[symbol]
+                    
+                    # Deactivate any persisted stop loss for this position
+                    if self.bot.strategy.db:
+                        self.bot.strategy.db.deactivate_position_stop_loss(symbol)
+                    
+                    logger.info(f"🎭 Simulated position {symbol} closed manually")
+                    
+                    # Broadcast the position close event
+                    await self.websocket_manager.broadcast({
+                        "type": "position_closed",
+                        "data": {
+                            "symbol": symbol,
+                            "message": f"Simulated position {symbol} closed manually"
+                        }
+                    })
+                    
+                    return {"message": f"Simulated position {symbol} closed successfully"}
+                
+                # For real positions, get current price and execute sell order
+                current_price = await self.bot.strategy.client.get_symbol_price(symbol)
+                if not current_price:
+                    raise HTTPException(status_code=400, detail=f"Could not get current price for {symbol}")
+                
+                # Close the position
+                await self.bot.strategy.execute_sell_order(symbol, 'MANUAL_CLOSE', current_price)
+                
+                # Broadcast the position close event
+                await self.websocket_manager.broadcast({
+                    "type": "position_closed",
+                    "data": {
+                        "symbol": symbol,
+                        "message": f"Position {symbol} closed manually"
+                    }
+                })
+                
+                return {"message": f"Position {symbol} closed successfully"}
+                
+            except HTTPException:
+                raise
+            except Exception as e:
+                error_msg = f"Error closing position {symbol}: {str(e)}"
+                logger.error(error_msg)
+                
+                # Provide more specific error messages for common issues
+                if "insufficient balance" in str(e).lower() or "insufficient quantity" in str(e).lower():
+                    error_msg = f"Cannot close position {symbol}: Insufficient balance. This might be a simulated position or the token is not available on testnet."
+                elif "symbol" in str(e).lower() and "not found" in str(e).lower():
+                    error_msg = f"Cannot close position {symbol}: Symbol not found on exchange. This might be a simulated position."
+                elif "testnet" in str(e).lower():
+                    error_msg = f"Cannot close position {symbol}: Testnet API error. The position might be simulated or the token is not available."
+                
+                raise HTTPException(status_code=500, detail=error_msg)
+
+        @self.app.post("/api/position/stop-loss/{symbol}")
+        async def set_stop_loss(symbol: str, request: StopLossRequest) -> Dict[str, str]:
+            """Set a stop loss for a specific position"""
+            try:
+                if not self.bot or not self.bot.strategy:
+                    raise HTTPException(status_code=400, detail="Bot not running")
+                
+                active_positions = self.bot.strategy.get_active_positions()
+                if symbol not in active_positions:
+                    raise HTTPException(status_code=404, detail=f"Position {symbol} not found")
+                
+                position = active_positions[symbol]
+                entry_price = position['entry_price']
+                
+                # If using default, get the global config value
+                if request.use_default:
+                    stop_loss_percentage = self.bot.config.STOP_LOSS_PERCENTAGE
+                    logger.info(f"Using default stop loss for {symbol}: {stop_loss_percentage}%")
+                else:
+                    # Validate custom stop loss percentage
+                    if request.stop_loss_percentage <= 0 or request.stop_loss_percentage > 100:
+                        raise HTTPException(status_code=400, detail="Stop loss percentage must be between 0 and 100")
+                    stop_loss_percentage = request.stop_loss_percentage
+                
+                # Calculate stop loss price (entry price - stop loss percentage)
+                stop_loss_price = entry_price * (1 - stop_loss_percentage / 100)
+                
+                # Store the stop loss in the position data
+                self.bot.strategy.active_positions[symbol]['stop_loss_price'] = stop_loss_price
+                self.bot.strategy.active_positions[symbol]['stop_loss_percentage'] = stop_loss_percentage
+                
+                # Save to database for persistence (only if not using default)
+                if not request.use_default:
+                    if hasattr(self.bot, 'database') and self.bot.database:
+                        success = self.bot.database.save_position_stop_loss(
+                            symbol, stop_loss_percentage, stop_loss_price, entry_price
+                        )
+                        if not success:
+                            logger.warning(f"Failed to save stop loss to database for {symbol}")
+                else:
+                    # If using default, remove any custom stop loss from database
+                    if hasattr(self.bot, 'database') and self.bot.database:
+                        self.bot.database.deactivate_position_stop_loss(symbol)
+                
+                # Determine message based on whether using default or custom
+                if request.use_default:
+                    message = f"Using default stop loss for {symbol} ({stop_loss_percentage}%)"
+                    logger.info(f"🛑 Default stop loss applied for {symbol}: {stop_loss_percentage}% (${stop_loss_price:.6f})")
+                else:
+                    message = f"Custom stop loss set for {symbol} at {stop_loss_percentage}%"
+                    logger.info(f"🛑 Custom stop loss set for {symbol}: {stop_loss_percentage}% (${stop_loss_price:.6f})")
+                
+                # Send notification
+                if self.bot.telegram:
+                    await self.bot.telegram.send_notification(
+                        "🛑 STOP LOSS SET",
+                        f"Position: {symbol}\nStop Loss: {stop_loss_percentage}%\nPrice: ${stop_loss_price:.6f}\nType: {'Default' if request.use_default else 'Custom'}",
+                        "🛑"
+                    )
+                
+                # Broadcast the stop loss event
+                await self.websocket_manager.broadcast({
+                    "type": "stop_loss_set",
+                    "data": {
+                        "symbol": symbol,
+                        "stop_loss_percentage": stop_loss_percentage,
+                        "stop_loss_price": stop_loss_price,
+                        "use_default": request.use_default,
+                        "message": message
+                    }
+                })
+                
+                return {
+                    "message": message,
+                    "stop_loss_price": stop_loss_price,
+                    "stop_loss_percentage": stop_loss_percentage,
+                    "use_default": request.use_default
+                }
+                
+            except HTTPException:
+                raise
+            except Exception as e:
+                error_msg = f"Error setting stop loss for {symbol}: {str(e)}"
+                logger.error(error_msg)
+                raise HTTPException(status_code=500, detail=error_msg)
         
         @self.app.get("/api/listings")
         async def get_recent_listings(hours: int = 168) -> List[Dict]:
@@ -762,7 +977,8 @@ class SnipperBotAPI:
                             quantity=position['quantity'],
                             pnl_percentage=pnl_pct,
                             pnl_usdc=pnl_usdc,
-                            entry_time=datetime.fromtimestamp(position.get('entry_time', time.time())).isoformat()
+                            entry_time=datetime.fromtimestamp(position.get('entry_time', time.time())).isoformat(),
+                            is_simulated=position.get('simulated', False)
                         ))
                     else:
                         # If we can't get current price, still show the position with entry price
@@ -774,7 +990,8 @@ class SnipperBotAPI:
                             quantity=position['quantity'],
                             pnl_percentage=0.0,  # No P&L if we can't get current price
                             pnl_usdc=0.0,
-                            entry_time=datetime.fromtimestamp(position.get('entry_time', time.time())).isoformat()
+                            entry_time=datetime.fromtimestamp(position.get('entry_time', time.time())).isoformat(),
+                            is_simulated=position.get('simulated', False)
                         ))
                 except Exception as symbol_error:
                     logger.warning(f"Error getting price for {symbol}: {symbol_error}")
@@ -800,7 +1017,6 @@ class SnipperBotAPI:
                     SELECT id, symbol, side, quantity, price, total_cost, timestamp, 
                            status, profit_loss, close_price, close_time
                     FROM trades 
-                    WHERE listing_id IS NOT NULL
                     ORDER BY timestamp DESC 
                     LIMIT ?
                 ''', (limit,))

@@ -382,6 +382,67 @@ class FastTradingStrategy:
             logger.error(f"Error recording trade async: {e}")
             return None
     
+    def record_sell_trade_sync(self, symbol: str, quantity: float, price: float, total_cost: float, profit_loss: float, listing_data: Dict, listing_id: int = None) -> int:
+        """Record SELL trade synchronously with P&L"""
+        try:
+            is_simulated = listing_data.get('simulated', False)
+            
+            # For simulated trades, don't create listings in database
+            if is_simulated:
+                logger.info(f"🎭 Recording simulated SELL trade for {symbol}")
+                trade_id = self.db.record_trade(symbol, 'SELL', quantity, price, total_cost, None, profit_loss)
+                logger.info(f"📝 Recorded simulated SELL trade {trade_id} for {symbol} with P&L: ${profit_loss:.2f}")
+                return trade_id
+            
+            # For real trades, use provided listing_id or get existing one
+            if listing_id is None:
+                try:
+                    with sqlite3.connect(self.db.db_file) as conn:
+                        cursor = conn.cursor()
+                        cursor.execute("SELECT id FROM new_listings WHERE symbol = ?", (symbol,))
+                        result = cursor.fetchone()
+                        if result:
+                            listing_id = result[0]
+                        else:
+                            listing_id = self.db.add_new_listing(
+                                symbol=symbol,
+                                base_asset=listing_data.get('base_asset', ''),
+                                quote_asset=listing_data.get('quote_asset', ''),
+                                initial_price=price
+                            )
+                except Exception as e:
+                    logger.error(f"Error getting/creating listing for SELL {symbol}: {e}")
+                    listing_id = None
+            
+            trade_id = self.db.record_trade(symbol, 'SELL', quantity, price, total_cost, listing_id, profit_loss)
+            logger.info(f"📝 Recorded SELL trade {trade_id} for {symbol} with P&L: ${profit_loss:.2f} (listing_id: {listing_id})")
+            
+            # Notify WebSocket clients of new SELL trade
+            asyncio.create_task(self._notify_websocket('new_trade', {
+                'symbol': symbol,
+                'side': 'SELL',
+                'quantity': quantity,
+                'price': price,
+                'total_cost': total_cost,
+                'profit_loss': profit_loss,
+                'trade_id': trade_id
+            }))
+            
+            return trade_id
+        except Exception as e:
+            logger.error(f"Error recording SELL trade: {e}")
+            return None
+    
+    async def record_sell_trade_async(self, symbol: str, quantity: float, price: float, total_cost: float, profit_loss: float, listing_data: Dict, listing_id: int = None) -> int:
+        """Record SELL trade asynchronously"""
+        try:
+            loop = asyncio.get_event_loop()
+            trade_id = await loop.run_in_executor(None, self.record_sell_trade_sync, symbol, quantity, price, total_cost, profit_loss, listing_data, listing_id)
+            return trade_id
+        except Exception as e:
+            logger.error(f"Error recording SELL trade async: {e}")
+            return None
+    
     async def monitor_position(self, symbol: str):
         """Monitor position with smart profit taking"""
         try:
@@ -422,8 +483,13 @@ class FastTradingStrategy:
             # Smart Profit Taking Strategy
             await self.execute_smart_profit_taking(symbol, current_price, price_change_pct, peak_change_pct)
             
-            # Check stop loss (only if not using trailing stop)
-            if not self.config.TRAILING_STOP_ENABLED and price_change_pct <= -self.config.STOP_LOSS_PERCENTAGE:
+            # Check custom stop loss (set via API)
+            if 'stop_loss_price' in position and current_price <= position['stop_loss_price']:
+                await self.execute_sell_order(symbol, 'CUSTOM_STOP_LOSS', current_price)
+                return
+            
+            # Check default stop loss (only if not using trailing stop and no custom stop loss)
+            if not self.config.TRAILING_STOP_ENABLED and 'stop_loss_price' not in position and price_change_pct <= -self.config.STOP_LOSS_PERCENTAGE:
                 await self.execute_sell_order(symbol, 'STOP_LOSS', current_price)
                 return
             
@@ -516,14 +582,18 @@ class FastTradingStrategy:
             position = self.active_positions[symbol]
             quantity = position['quantity']
             
-            # Check for consent if required (skip for shutdown)
+            # Check for consent if required (skip for shutdown or manual close)
             logger.info(f"🔍 Consent check for SELL {symbol}:")
+            logger.info(f"   - reason: {reason}")
             logger.info(f"   - skip_consent: {skip_consent}")
             logger.info(f"   - REQUIRE_SELL_CONSENT: {self.config.REQUIRE_SELL_CONSENT}")
             logger.info(f"   - bot exists: {self.bot is not None}")
             logger.info(f"   - consent_manager exists: {self.bot.consent_manager is not None if self.bot else False}")
             
-            if not skip_consent and self.config.REQUIRE_SELL_CONSENT and self.bot and self.bot.consent_manager:
+            # Skip consent for MANUAL_CLOSE or if explicitly skipped
+            should_skip_consent = skip_consent or reason == 'MANUAL_CLOSE'
+            
+            if not should_skip_consent and self.config.REQUIRE_SELL_CONSENT and self.bot and self.bot.consent_manager:
                 logger.info(f"🔄 Requesting consent for SELL {symbol}")
                 approved = await self.bot.consent_manager.request_consent(
                     action="SELL",
@@ -539,8 +609,11 @@ class FastTradingStrategy:
                     return
                 else:
                     logger.info(f"✅ Consent APPROVED for SELL {symbol}")
-            elif skip_consent:
-                logger.info(f"🔄 Skipping consent for SELL {symbol} (shutdown mode)")
+            elif should_skip_consent:
+                if reason == 'MANUAL_CLOSE':
+                    logger.info(f"🔄 Skipping consent for SELL {symbol} (manual close from dashboard)")
+                else:
+                    logger.info(f"🔄 Skipping consent for SELL {symbol} (shutdown mode)")
             else:
                 logger.info(f"🔄 No consent required for SELL {symbol} - proceeding with trade")
             
@@ -555,7 +628,34 @@ class FastTradingStrategy:
             profit_loss = (current_price - entry_price) * quantity
             profit_loss_pct = ((current_price - entry_price) / entry_price) * 100
             
-            # Update trade status in database
+            # Get the listing_id from the original BUY trade
+            listing_id = None
+            try:
+                with sqlite3.connect(self.db.db_file) as conn:
+                    cursor = conn.cursor()
+                    cursor.execute("SELECT listing_id FROM trades WHERE symbol = ? AND side = 'BUY' AND status = 'open' ORDER BY timestamp DESC LIMIT 1", (symbol,))
+                    result = cursor.fetchone()
+                    if result:
+                        listing_id = result[0]
+                        logger.info(f"Found listing_id {listing_id} for original BUY trade of {symbol}")
+            except Exception as e:
+                logger.error(f"Error getting listing_id for SELL trade {symbol}: {e}")
+            
+            # Record the SELL trade as a separate entry
+            total_sell_value = quantity * current_price
+            sell_listing_data = {
+                'simulated': position.get('simulated', False),
+                'base_asset': symbol.replace('USDC', ''),
+                'quote_asset': 'USDC'
+            }
+            
+            # Record SELL trade with P&L and listing_id from original BUY trade
+            if self.config.ASYNC_DATABASE:
+                asyncio.create_task(self.record_sell_trade_async(symbol, quantity, current_price, total_sell_value, profit_loss, sell_listing_data, listing_id))
+            else:
+                self.record_sell_trade_sync(symbol, quantity, current_price, total_sell_value, profit_loss, sell_listing_data, listing_id)
+            
+            # Update the original BUY trade status to 'closed' and add P&L
             if self.config.ASYNC_DATABASE:
                 asyncio.create_task(self.update_trade_status_async(symbol, 'closed', current_price, profit_loss))
             else:
@@ -571,11 +671,17 @@ class FastTradingStrategy:
             # Remove from active positions
             del self.active_positions[symbol]
             
+            # Deactivate any persisted stop loss for this position
+            if self.db:
+                self.db.deactivate_position_stop_loss(symbol)
+            
             if not self.config.MINIMAL_LOGGING:
                 if reason == 'TAKE_PROFIT':
                     logger.info(f"🎉 PROFIT TAKEN: {symbol} +{profit_loss_pct:.2f}% (${profit_loss:.2f})")
                 elif reason == 'STOP_LOSS':
                     logger.info(f"🛑 STOP LOSS: {symbol} {profit_loss_pct:.2f}% (${profit_loss:.2f})")
+                elif reason == 'CUSTOM_STOP_LOSS':
+                    logger.info(f"🛑 CUSTOM STOP LOSS: {symbol} {profit_loss_pct:.2f}% (${profit_loss:.2f})")
                 elif reason == 'TRAILING_STOP':
                     logger.info(f"📉 TRAILING STOP: {symbol} +{profit_loss_pct:.2f}% (${profit_loss:.2f})")
                 elif reason == 'MANUAL_CLOSE':
@@ -757,7 +863,43 @@ class FastTradingStrategy:
     
     def get_active_positions(self) -> Dict:
         """Get all active positions"""
-        return self.active_positions.copy()
+        return self.active_positions
+    
+    async def load_persisted_stop_losses(self):
+        """Load persisted stop losses from database and apply to active positions"""
+        try:
+            if not self.db:
+                logger.warning("Database not available for loading persisted stop losses")
+                return
+            
+            # Get all active stop losses from database
+            persisted_stop_losses = self.db.get_all_active_stop_losses()
+            
+            if not persisted_stop_losses:
+                logger.info("No persisted stop losses found")
+                return
+            
+            logger.info(f"Loading {len(persisted_stop_losses)} persisted stop losses...")
+            
+            for stop_loss in persisted_stop_losses:
+                symbol = stop_loss['symbol']
+                
+                # Check if this position is currently active
+                if symbol in self.active_positions:
+                    # Apply the persisted stop loss to the active position
+                    self.active_positions[symbol]['stop_loss_price'] = stop_loss['stop_loss_price']
+                    self.active_positions[symbol]['stop_loss_percentage'] = stop_loss['stop_loss_percentage']
+                    
+                    logger.info(f"🔄 Applied persisted stop loss for {symbol}: {stop_loss['stop_loss_percentage']}% at ${stop_loss['stop_loss_price']:.6f}")
+                else:
+                    # Position is no longer active, deactivate the stop loss
+                    logger.info(f"Position {symbol} no longer active, deactivating persisted stop loss")
+                    self.db.deactivate_position_stop_loss(symbol)
+            
+            logger.info("✅ Persisted stop losses loaded successfully")
+            
+        except Exception as e:
+            logger.error(f"Error loading persisted stop losses: {e}")
     
     async def close_all_positions(self):
         """Close all active positions and return results"""

@@ -310,6 +310,21 @@
         .border-warning .text-warning {
             margin-top: 2px !important;
         }
+        
+        /* Action buttons styling */
+        .btn-group-sm .btn {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.75rem;
+            border-radius: 0.25rem;
+        }
+        
+        .btn-group-sm .btn i {
+            font-size: 0.7rem;
+        }
+        
+        .table td {
+            vertical-align: middle;
+        }
     </style>
 </head>
 <body>
@@ -418,6 +433,7 @@
                                         <th>P&L %</th>
                                         <th>P&L ($)</th>
                                         <th>Time</th>
+                                        <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="positionsTableBody">
@@ -732,6 +748,65 @@
         </div>
     </div>
 
+    <!-- Stop Loss Modal -->
+    <div class="modal fade" id="stopLossModal" tabindex="-1" aria-labelledby="stopLossModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="stopLossModalLabel">
+                        <i class="fas fa-shield-alt text-warning"></i> Set Stop Loss
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="stopLossSymbol" class="form-label">Symbol</label>
+                        <input type="text" class="form-control" id="stopLossSymbol" readonly>
+                    </div>
+                    <div class="mb-3">
+                        <label for="stopLossPercentage" class="form-label">Stop Loss Percentage</label>
+                        <div class="input-group">
+                            <input type="number" class="form-control" id="stopLossPercentage" 
+                                   min="0.1" max="100" step="0.1" placeholder="15.0">
+                            <span class="input-group-text">%</span>
+                        </div>
+                        <div class="form-text">
+                            <small class="text-muted">
+                                <i class="fas fa-info-circle"></i> 
+                                Default: <span id="defaultStopLoss">15.0</span>% (from global config)
+                            </small>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="stopLossPrice" class="form-label">Stop Loss Price</label>
+                        <div class="input-group">
+                            <span class="input-group-text">$</span>
+                            <input type="number" class="form-control" id="stopLossPrice" 
+                                   min="0" step="0.000001" readonly>
+                        </div>
+                        <div class="form-text">
+                            <small class="text-muted">
+                                <i class="fas fa-calculator"></i> 
+                                Calculated from entry price
+                            </small>
+                        </div>
+                    </div>
+                    <div class="alert alert-info">
+                        <i class="fas fa-lightbulb"></i>
+                        <strong>Tip:</strong> Leave empty to use the default global stop loss percentage.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-warning" id="saveStopLoss">
+                        <i class="fas fa-save"></i> Set Stop Loss
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification Container -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/static/dashboard.js"></script>
 </body>

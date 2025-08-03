@@ -165,6 +165,15 @@ class SnipperBotDashboard {
                 this.showNotification(notificationMessage, notificationType);
                 this.loadInitialData();
                 break;
+            case 'position_closed':
+                this.showNotification(data.data.message, 'success');
+                this.loadPositions();
+                this.loadTrades();  // Also reload trades to show the closed position in Recent Trades
+                break;
+            case 'stop_loss_set':
+                this.showNotification(data.data.message, 'success');
+                this.loadPositions();
+                break;
             case 'error':
                 this.showNotification(data.message || 'An error occurred', 'error');
                 break;
@@ -431,7 +440,10 @@ class SnipperBotDashboard {
 
         tbody.innerHTML = positions.map(position => `
             <tr>
-                <td><strong>${position.symbol}</strong></td>
+                <td>
+                    <strong>${position.symbol}</strong>
+                    ${position.is_simulated ? '<span class="badge bg-warning ms-1" title="Simulated Position"><i class="fas fa-theater-masks"></i> SIM</span>' : ''}
+                </td>
                 <td>$${position.entry_price.toFixed(6)}</td>
                 <td>$${position.current_price.toFixed(6)}</td>
                 <td>${position.quantity.toFixed(4)}</td>
@@ -442,6 +454,16 @@ class SnipperBotDashboard {
                     $${position.pnl_usdc.toFixed(2)}
                 </td>
                 <td>${this.formatDateTime(position.entry_time)}</td>
+                <td>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button class="btn btn-danger btn-sm" onclick="dashboard.closePosition('${position.symbol}')" title="Close Position">
+                            <i class="fas fa-times"></i>
+                        </button>
+                        <button class="btn btn-warning btn-sm" onclick="dashboard.setStopLoss('${position.symbol}')" title="Set Stop Loss">
+                            <i class="fas fa-shield-alt"></i>
+                        </button>
+                    </div>
+                </td>
             </tr>
         `).join('');
     }
@@ -883,10 +905,155 @@ class SnipperBotDashboard {
         }
     }
 
+    async closePosition(symbol) {
+        const confirmed = confirm(
+            `⚠️ CLOSE POSITION CONFIRMATION\n\n` +
+            `Are you sure you want to close the ${symbol} position?\n\n` +
+            `This will sell the position at market price.\n\n` +
+            `This action cannot be undone.`
+        );
+
+        if (!confirmed) {
+            return;
+        }
+
+        try {
+            const response = await fetch(`/api/position/close/${symbol}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                }
+            });
+
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.detail || 'Failed to close position');
+            }
+
+            const result = await response.json();
+            this.showNotification(result.message, 'success');
+            
+            // Reload positions and trades to reflect the change
+            this.loadPositions();
+            this.loadTrades();
+        } catch (error) {
+            this.showNotification(`Error closing position: ${error.message}`, 'error');
+        }
+    }
+
+    async setStopLoss(symbol) {
+        try {
+            // Get position details and global config
+            const [positionResponse, configResponse] = await Promise.all([
+                fetch(`/api/positions`),
+                fetch(`/api/config`)
+            ]);
+
+            if (!positionResponse.ok || !configResponse.ok) {
+                throw new Error('Failed to fetch position or config data');
+            }
+
+            const positions = await positionResponse.json();
+            const config = await configResponse.json();
+            
+            const position = positions.find(p => p.symbol === symbol);
+            if (!position) {
+                this.showNotification(`Position ${symbol} not found`, 'error');
+                return;
+            }
+
+            // Set modal values
+            document.getElementById('stopLossSymbol').value = symbol;
+            document.getElementById('defaultStopLoss').textContent = config.stop_loss_percentage || 15.0;
+            document.getElementById('stopLossPercentage').value = '';
+            document.getElementById('stopLossPercentage').placeholder = config.stop_loss_percentage || 15.0;
+            
+            // Calculate and set stop loss price based on default percentage
+            const defaultPercentage = config.stop_loss_percentage || 15.0;
+            const stopLossPrice = position.entry_price * (1 - defaultPercentage / 100);
+            document.getElementById('stopLossPrice').value = stopLossPrice.toFixed(6);
+
+            // Add event listener for percentage change
+            const percentageInput = document.getElementById('stopLossPercentage');
+            const priceInput = document.getElementById('stopLossPrice');
+            
+            const updatePrice = () => {
+                const percentage = parseFloat(percentageInput.value) || defaultPercentage;
+                const newPrice = position.entry_price * (1 - percentage / 100);
+                priceInput.value = newPrice.toFixed(6);
+            };
+
+            // Remove existing listeners and add new one
+            percentageInput.removeEventListener('input', updatePrice);
+            percentageInput.addEventListener('input', updatePrice);
+
+            // Show modal
+            const modal = new bootstrap.Modal(document.getElementById('stopLossModal'));
+            modal.show();
+
+            // Handle save button
+            const saveButton = document.getElementById('saveStopLoss');
+            const originalText = saveButton.innerHTML;
+            
+            saveButton.onclick = async () => {
+                const percentage = parseFloat(percentageInput.value);
+                
+                // If no percentage entered, use default (global config)
+                const finalPercentage = isNaN(percentage) ? defaultPercentage : percentage;
+                
+                // Validate percentage
+                if (finalPercentage <= 0 || finalPercentage > 100) {
+                    this.showNotification('Invalid stop loss percentage. Must be between 0 and 100.', 'error');
+                    return;
+                }
+
+                // Show loading state
+                saveButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Setting...';
+                saveButton.disabled = true;
+
+                try {
+                    const response = await fetch(`/api/position/stop-loss/${symbol}`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                            stop_loss_percentage: finalPercentage,
+                            use_default: isNaN(percentage) // Flag to indicate if using default
+                        })
+                    });
+
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.detail || 'Failed to set stop loss');
+                    }
+
+                    const result = await response.json();
+                    this.showNotification(result.message, 'success');
+                    
+                    // Close modal
+                    modal.hide();
+                    
+                    // Reload positions to reflect the change
+                    this.loadPositions();
+                } catch (error) {
+                    this.showNotification(`Error setting stop loss: ${error.message}`, 'error');
+                } finally {
+                    // Restore button state
+                    saveButton.innerHTML = originalText;
+                    saveButton.disabled = false;
+                }
+            };
+
+        } catch (error) {
+            this.showNotification(`Error preparing stop loss modal: ${error.message}`, 'error');
+        }
+    }
+
 
 }
 
 // Initialize dashboard when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => {
-    new SnipperBotDashboard();
+    window.dashboard = new SnipperBotDashboard();
 });

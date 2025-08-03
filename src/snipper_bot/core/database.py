@@ -71,6 +71,20 @@ class TradeDatabase:
                 )
             ''')
             
+            # Table for storing position-specific stop loss configurations
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS position_stop_loss (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT UNIQUE NOT NULL,
+                    stop_loss_percentage REAL NOT NULL,
+                    stop_loss_price REAL NOT NULL,
+                    entry_price REAL NOT NULL,
+                    created_at TIMESTAMP NOT NULL,
+                    updated_at TIMESTAMP NOT NULL,
+                    is_active BOOLEAN DEFAULT 1
+                )
+            ''')
+            
             conn.commit()
     
     def add_new_listing(self, symbol: str, base_asset: str, quote_asset: str, 
@@ -115,16 +129,31 @@ class TradeDatabase:
             return None
     
     def record_trade(self, symbol: str, side: str, quantity: float, price: float, 
-                    total_cost: float, listing_id: int = None) -> int:
+                    total_cost: float, listing_id: int = None, profit_loss: float = None) -> int:
         """Record a new trade"""
         try:
             with sqlite3.connect(self.db_file) as conn:
                 cursor = conn.cursor()
+                
+                # For SELL trades, calculate P&L if not provided
+                if side == 'SELL' and profit_loss is None:
+                    # Find the corresponding BUY trade to calculate P&L
+                    cursor.execute('''
+                        SELECT price, total_cost FROM trades 
+                        WHERE symbol = ? AND side = 'BUY' AND status = 'open'
+                        ORDER BY timestamp DESC LIMIT 1
+                    ''', (symbol,))
+                    buy_trade = cursor.fetchone()
+                    
+                    if buy_trade:
+                        buy_price, buy_total = buy_trade
+                        profit_loss = total_cost - buy_total
+                
                 cursor.execute('''
                     INSERT INTO trades 
-                    (symbol, side, quantity, price, total_cost, timestamp, listing_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                ''', (symbol, side, quantity, price, total_cost, datetime.now(), listing_id))
+                    (symbol, side, quantity, price, total_cost, timestamp, listing_id, profit_loss, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (symbol, side, quantity, price, total_cost, datetime.now(), listing_id, profit_loss, 'closed' if side == 'SELL' else 'open'))
                 conn.commit()
                 return cursor.lastrowid
         except Exception as e:
@@ -261,12 +290,12 @@ class TradeDatabase:
             return False
     
     def clean_database(self) -> Dict[str, int]:
-        """Clean all data from the database and return counts of removed records"""
+        """Clean the database by removing old data"""
         try:
             with sqlite3.connect(self.db_file) as conn:
                 cursor = conn.cursor()
                 
-                # Get count of existing records
+                # Count records before cleaning
                 cursor.execute("SELECT COUNT(*) FROM new_listings")
                 listings_count = cursor.fetchone()[0]
                 
@@ -276,27 +305,131 @@ class TradeDatabase:
                 cursor.execute("SELECT COUNT(*) FROM daily_trades")
                 daily_trades_count = cursor.fetchone()[0]
                 
-                if listings_count == 0 and trades_count == 0 and daily_trades_count == 0:
-                    return {"listings": 0, "trades": 0, "daily_trades": 0}
+                cursor.execute("SELECT COUNT(*) FROM position_stop_loss")
+                stop_loss_count = cursor.fetchone()[0]
                 
-                # Delete all data
-                cursor.execute("DELETE FROM trades")
-                cursor.execute("DELETE FROM new_listings") 
-                cursor.execute("DELETE FROM daily_trades")
+                # Delete old data (keep last 7 days)
+                cursor.execute('''
+                    DELETE FROM new_listings 
+                    WHERE listing_time < datetime('now', '-7 days')
+                ''')
                 
-                # Reset auto-increment counters
-                cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('trades', 'new_listings', 'daily_trades')")
+                cursor.execute('''
+                    DELETE FROM trades 
+                    WHERE timestamp < datetime('now', '-7 days')
+                ''')
+                
+                cursor.execute('''
+                    DELETE FROM daily_trades 
+                    WHERE date < date('now', '-7 days')
+                ''')
+                
+                # Clean inactive stop loss configurations
+                cursor.execute('''
+                    DELETE FROM position_stop_loss 
+                    WHERE is_active = 0 OR updated_at < datetime('now', '-30 days')
+                ''')
                 
                 conn.commit()
                 
-                logger.info(f"🧹 Database cleaned: {listings_count} listings, {trades_count} trades, {daily_trades_count} daily records removed")
-                
                 return {
-                    "listings": listings_count,
-                    "trades": trades_count,
-                    "daily_trades": daily_trades_count
+                    'listings_cleaned': listings_count,
+                    'trades_cleaned': trades_count,
+                    'daily_trades_cleaned': daily_trades_count,
+                    'stop_loss_cleaned': stop_loss_count
                 }
-                
         except Exception as e:
             logger.error(f"Error cleaning database: {e}")
-            raise 
+            return {}
+    
+    def save_position_stop_loss(self, symbol: str, stop_loss_percentage: float, 
+                               stop_loss_price: float, entry_price: float) -> bool:
+        """Save position-specific stop loss configuration"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                now = datetime.now()
+                
+                cursor.execute('''
+                    INSERT OR REPLACE INTO position_stop_loss 
+                    (symbol, stop_loss_percentage, stop_loss_price, entry_price, created_at, updated_at, is_active)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                ''', (symbol, stop_loss_percentage, stop_loss_price, entry_price, now, now))
+                
+                conn.commit()
+                logger.info(f"Saved stop loss for {symbol}: {stop_loss_percentage}% at ${stop_loss_price:.6f}")
+                return True
+        except Exception as e:
+            logger.error(f"Error saving stop loss for {symbol}: {e}")
+            return False
+    
+    def get_position_stop_loss(self, symbol: str) -> Optional[Dict]:
+        """Get position-specific stop loss configuration"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT stop_loss_percentage, stop_loss_price, entry_price, created_at, updated_at
+                    FROM position_stop_loss 
+                    WHERE symbol = ? AND is_active = 1
+                ''', (symbol,))
+                
+                result = cursor.fetchone()
+                if result:
+                    return {
+                        'stop_loss_percentage': result[0],
+                        'stop_loss_price': result[1],
+                        'entry_price': result[2],
+                        'created_at': result[3],
+                        'updated_at': result[4]
+                    }
+                return None
+        except Exception as e:
+            logger.error(f"Error getting stop loss for {symbol}: {e}")
+            return None
+    
+    def deactivate_position_stop_loss(self, symbol: str) -> bool:
+        """Deactivate position-specific stop loss configuration"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    UPDATE position_stop_loss 
+                    SET is_active = 0, updated_at = ?
+                    WHERE symbol = ?
+                ''', (datetime.now(), symbol))
+                
+                conn.commit()
+                logger.info(f"Deactivated stop loss for {symbol}")
+                return True
+        except Exception as e:
+            logger.error(f"Error deactivating stop loss for {symbol}: {e}")
+            return False
+    
+    def get_all_active_stop_losses(self) -> List[Dict]:
+        """Get all active position-specific stop loss configurations"""
+        try:
+            with sqlite3.connect(self.db_file) as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    SELECT symbol, stop_loss_percentage, stop_loss_price, entry_price, created_at, updated_at
+                    FROM position_stop_loss 
+                    WHERE is_active = 1
+                    ORDER BY updated_at DESC
+                ''')
+                
+                results = cursor.fetchall()
+                return [
+                    {
+                        'symbol': row[0],
+                        'stop_loss_percentage': row[1],
+                        'stop_loss_price': row[2],
+                        'entry_price': row[3],
+                        'created_at': row[4],
+                        'updated_at': row[5]
+                    }
+                    for row in results
+                ]
+        except Exception as e:
+            logger.error(f"Error getting all stop losses: {e}")
+            return [] 
