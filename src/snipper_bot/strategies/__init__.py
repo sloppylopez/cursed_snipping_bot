@@ -1,8 +1,9 @@
 """
-Trading strategies for the bot
+Trading strategies for the Snipper Bot.
+
+This module contains different trading strategies and profit-taking logic.
 """
 
-# Optionally expose strategy classes
-# from .fast_strategy import FastStrategy
+from .fast_strategy import FastTradingStrategy
 
-# __all__ = ['FastStrategy']
+__all__ = ["FastTradingStrategy"]

@@ -1,8 +1,9 @@
 """
-Client modules for interacting with exchanges
+API clients for the Snipper Bot.
+
+This module contains different API client implementations.
 """
 
-# Optionally expose the main client class
-# from .fast_binance_client import FastBinanceClient
+from .fast_binance_client import FastBinanceClient
 
-# __all__ = ['FastBinanceClient']
+__all__ = ["FastBinanceClient"]

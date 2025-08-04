@@ -1,8 +1,13 @@
 """
-Web interface and API for the bot
+Web interface module for the Snipper Bot.
+
+This module provides FastAPI-based web dashboard functionality including:
+- Real-time trading dashboard
+- WebSocket connections for live updates  
+- REST API endpoints for bot control
+- Interactive trading interface
 """
 
-# Optionally expose web components
-# from .api import create_app
+from .api import SnipperBotAPI, app
 
-# __all__ = ['create_app']
+__all__ = ["SnipperBotAPI", "app"]

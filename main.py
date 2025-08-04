@@ -1,427 +1,342 @@
 #!/usr/bin/env python3
 """
-Binance New Listing Trading Bot
-Automatically detects and trades new coin listings on Binance
+Snipper Bot - Ultra-Fast Binance New Listing Sniper Bot
+
+Main entry point for the bot with command line interface.
 """
 
 import asyncio
-import signal
-import sys
-import time
 import argparse
-from typing import Dict, List
-from loguru import logger
-import schedule
+import sys
+from pathlib import Path
 
-from config import Config
-from database import TradeDatabase
-from binance_client import BinanceClient
-from trading_strategy import TradingStrategy
+# Add src to path for imports
+sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-class TradingBot:
-    def __init__(self, config: Config):
-        self.config = config
-        self.running = False
-        
-        # Setup logging
-        logger.remove()
-        logger.add(
-            sys.stdout,
-            level=self.config.LOG_LEVEL,
-            format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>"
-        )
-        logger.add(
-            self.config.LOG_FILE,
-            level=self.config.LOG_LEVEL,
-            format="{time:YYYY-MM-DD HH:mm:ss} | {level: <8} | {name}:{function}:{line} - {message}",
-            rotation="1 day",
-            retention="7 days"
-        )
-        
-        # Initialize components
-        self.db = TradeDatabase(self.config.DATABASE_FILE)
-        self.client = BinanceClient(
-            api_key=self.config.BINANCE_API_KEY,
-            secret_key=self.config.BINANCE_SECRET_KEY,
-            testnet=self.config.BINANCE_TESTNET
-        )
-        self.strategy = TradingStrategy(self.client, self.db)
-        
-        # Setup signal handlers
-        signal.signal(signal.SIGINT, self.signal_handler)
-        signal.signal(signal.SIGTERM, self.signal_handler)
-        
-        # Log run mode
-        mode = "TESTNET (Safe Mode)" if self.config.BINANCE_TESTNET else "LIVE (Real Money)"
-        logger.info(f"Trading bot initialized in {mode}")
-    
-    def signal_handler(self, signum, frame):
-        """Handle shutdown signals"""
-        logger.info(f"Received signal {signum}, shutting down...")
-        self.running = False
-    
-    async def initialize(self):
-        """Initialize the bot and load existing data"""
-        try:
-            logger.info("Initializing trading bot...")
-            
-            # Test API connection
-            account_info = await self.client.get_account_info()
-            if not account_info:
-                logger.error("Failed to connect to Binance API")
-                return False
-            
-            mode = "testnet" if self.config.BINANCE_TESTNET else "live"
-            logger.info(f"Successfully connected to Binance {mode} API")
-            
-            # Get initial symbol list
-            exchange_info = await self.client.get_exchange_info()
-            for symbol_info in exchange_info.get('symbols', []):
-                if symbol_info['symbol'].endswith('USDC'):
-                    self.client.known_symbols.add(symbol_info['symbol'])
-            
-            logger.info(f"Loaded {len(self.client.known_symbols)} existing USDC symbols")
-            
-            # Setup new listing callback
-            self.client.add_new_listing_callback(self.strategy.handle_new_listing)
-            
-            # Load existing positions from database
-            open_trades = self.db.get_open_trades()
-            for trade in open_trades:
-                symbol = trade['symbol']
-                self.strategy.active_positions[symbol] = {
-                    'trade_id': trade['id'],
-                    'quantity': trade['quantity'],
-                    'entry_price': trade['price'],
-                    'entry_time': time.time(),
-                    'order_id': None
-                }
-            
-            logger.info(f"Loaded {len(self.strategy.active_positions)} existing positions")
-            
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error during initialization: {e}")
-            return False
-    
-    async def scan_for_new_listings(self):
-        """Periodically scan for new listings"""
-        try:
-            logger.info(f"🔍 SCANNING FOR NEW LISTINGS...")
-            logger.info(f"   📊 Exchange: Binance")
-            logger.info(f"   💰 Target Pairs: USDC pairs only")
-            logger.info(f"   🕐 Scan Time: {time.strftime('%Y-%m-%d %H:%M:%S')}")
-            
-            new_listings = await self.client.scan_for_new_listings()
-            
-            if new_listings:
-                logger.info(f"   🎯 FOUND {len(new_listings)} NEW LISTING(S)!")
-                for listing in new_listings:
-                    symbol = listing['symbol']
-                    logger.info(f"   📈 New Listing: {symbol}")
-                    
-                    # Handle the new listing
-                    await self.strategy.handle_new_listing(symbol, listing)
-            else:
-                logger.info(f"   ⏳ No new listings found - continuing to monitor...")
-                
-        except Exception as e:
-            logger.error(f"❌ ERROR: Error scanning for new listings: {e}")
-    
-    async def monitor_positions(self):
-        """Monitor active positions for profit taking/stop loss"""
-        try:
-            if self.strategy.active_positions:
-                logger.info(f"Monitoring {len(self.strategy.active_positions)} active positions")
-                await self.strategy.monitor_all_positions()
-        except Exception as e:
-            logger.error(f"Error monitoring positions: {e}")
-    
-    async def print_status(self):
-        """Print current bot status"""
-        try:
-            # Get account balance
-            usdc_balance = await self.client.get_balance(self.config.TRADING_PAIR)
-            
-            # Get daily trade count
-            daily_trades = self.db.get_daily_trade_count()
-            
-            # Get active positions
-            active_positions = self.strategy.get_active_positions()
-            
-            mode = "TESTNET" if self.config.BINANCE_TESTNET else "LIVE"
-            logger.info(f"🤖 === BOT STATUS ({mode}) ===")
-            logger.info(f"   💰 USDC Balance: ${usdc_balance:.2f}")
-            logger.info(f"   📊 Daily Trades: {daily_trades}/{self.config.MAX_TRADES_PER_DAY}")
-            logger.info(f"   📈 Active Positions: {len(active_positions)}")
-            logger.info(f"   🎯 Take Profit Target: {self.config.PROFIT_TAKE_PERCENTAGE}%")
-            logger.info(f"   🛑 Stop Loss Level: {self.config.STOP_LOSS_PERCENTAGE}%")
-            logger.info(f"   💸 Position Size: {self.config.ALLOCATION_PERCENTAGE}% of balance")
-            
-            if active_positions:
-                logger.info(f"   📋 ACTIVE POSITIONS:")
-                total_pnl = 0
-                for symbol, position in active_positions.items():
-                    current_price = await self.client.get_symbol_price(symbol)
-                    if current_price:
-                        pnl_pct = ((current_price - position['entry_price']) / position['entry_price']) * 100
-                        pnl_usdc = (current_price - position['entry_price']) * position['quantity']
-                        total_pnl += pnl_usdc
-                        
-                        status_emoji = "🟢" if pnl_pct > 0 else "🔴"
-                        logger.info(f"      {status_emoji} {symbol}: {pnl_pct:+.2f}% (${pnl_usdc:+.2f})")
-                        logger.info(f"         Entry: ${position['entry_price']:.6f} | Current: ${current_price:.6f}")
-                
-                logger.info(f"   📊 TOTAL P&L: ${total_pnl:+.2f}")
-            else:
-                logger.info(f"   ⏳ No active positions - waiting for new listings...")
-            
-            logger.info(f"   🔍 Scanning every {self.config.SCAN_INTERVAL_SECONDS} seconds")
-            logger.info(f"   📈 Monitoring positions every 30 seconds")
-            
-        except Exception as e:
-            logger.error(f"❌ ERROR: Error printing status: {e}")
-    
-    async def run(self):
-        """Main bot loop"""
-        try:
-            # Initialize
-            if not await self.initialize():
-                logger.error("Failed to initialize bot")
-                return
-            
-            self.running = True
-            logger.info("Starting trading bot...")
-            
-            # Schedule periodic tasks
-            schedule.every(self.config.SCAN_INTERVAL_SECONDS).seconds.do(
-                lambda: asyncio.create_task(self.scan_for_new_listings())
-            )
-            schedule.every(30).seconds.do(
-                lambda: asyncio.create_task(self.monitor_positions())
-            )
-            schedule.every(5).minutes.do(
-                lambda: asyncio.create_task(self.print_status())
-            )
-            
-            # Main loop
-            while self.running:
-                schedule.run_pending()
-                await asyncio.sleep(1)
-                
-        except Exception as e:
-            logger.error(f"Error in main loop: {e}")
-        finally:
-            await self.shutdown()
-    
-    async def shutdown(self):
-        """Shutdown the bot gracefully"""
-        try:
-            logger.info("Shutting down trading bot...")
-            
-            # Close all positions if configured
-            if self.strategy.active_positions:
-                logger.info("Closing all active positions...")
-                await self.strategy.close_all_positions()
-            
-            # Close WebSocket connections
-            self.client.close()
-            
-            logger.info("Trading bot shutdown complete")
-            
-        except Exception as e:
-            logger.error(f"Error during shutdown: {e}")
+from snipper_bot import FastTradingBot, OptimizedConfig, setup_logger
+from snipper_bot.utils.helpers import validate_api_keys
+
 
 def parse_arguments():
     """Parse command line arguments"""
     parser = argparse.ArgumentParser(
-        description="Binance New Listing Trading Bot",
+        description='Ultra-Fast Binance New Listing Sniper Bot',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Run in testnet mode (safe testing)
-  python main.py --testnet
+  # Basic usage with testnet
+  python main.py --testnet --api-key YOUR_KEY --secret-key YOUR_SECRET
 
-  # Run in live mode (real money)
-  python main.py --live
+  # With consent mechanism enabled
+  python main.py --testnet --require-buy-consent --require-sell-consent --consent-timeout 30
 
-  # Run with custom parameters
-  python main.py --testnet --allocation 5 --max-trades 3 --profit-take 15
+  # Test consent mechanism with simulated listings
+  python main.py --testnet --simulate-new-listings --simulation-interval 10 --require-buy-consent
 
-  # Run with custom API keys
-  python main.py --live --api-key YOUR_KEY --secret-key YOUR_SECRET
+  # Production mode with minimal logging
+  python main.py --minimal-logging --position-size 50
 
-  # Run with custom scan interval
-  python main.py --testnet --scan-interval 60
-        """
+  # Web dashboard
+  python main.py --web --port 8000
+
+  # Custom configuration
+  python main.py --testnet --position-size 25 --profit-target 20 --stop-loss 10
+"""
     )
     
-    # Run mode
+    # Mode selection
     mode_group = parser.add_mutually_exclusive_group(required=True)
-    mode_group.add_argument(
-        '--testnet', 
-        action='store_true',
-        help='Run in testnet mode (safe testing with fake money)'
-    )
-    mode_group.add_argument(
-        '--live', 
-        action='store_true',
-        help='Run in live mode (real money trading)'
-    )
+    mode_group.add_argument('--testnet', action='store_true', help='Run in testnet mode (safe testing)')
+    mode_group.add_argument('--live', action='store_true', help='Run in live mode (real money)')
     
-    # API Configuration
-    parser.add_argument(
-        '--api-key',
-        help='Binance API key (overrides .env file)'
-    )
-    parser.add_argument(
-        '--secret-key',
-        help='Binance secret key (overrides .env file)'
-    )
+    # API configuration
+    parser.add_argument('--api-key', help='Binance API key')
+    parser.add_argument('--secret-key', help='Binance secret key')
     
-    # Trading Parameters
-    parser.add_argument(
-        '--allocation',
-        type=float,
-        help='Percentage of USDC to use per trade (default: 10)'
-    )
-    parser.add_argument(
-        '--max-trades',
-        type=int,
-        help='Maximum trades per day (default: 5)'
-    )
-    parser.add_argument(
-        '--profit-take',
-        type=float,
-        help='Take profit percentage (default: 20)'
-    )
-    parser.add_argument(
-        '--stop-loss',
-        type=float,
-        help='Stop loss percentage (default: 10)'
-    )
+    # Speed optimization
+    parser.add_argument('--scan-interval', type=int, default=3, 
+                       help='Scan interval in seconds (default: 3)')
+    parser.add_argument('--websocket', action='store_true', default=True, 
+                       help='Enable WebSocket (default: true)')
+    parser.add_argument('--minimal-logging', action='store_true', 
+                       help='Minimal logging for speed (default: verbose for testnet)')
+    parser.add_argument('--verbose', action='store_true', 
+                       help='Verbose logging (overrides minimal-logging)')
     
-    # Position Sizing
-    parser.add_argument(
-        '--max-position',
-        type=float,
-        help='Maximum position size in USDC (default: 100)'
-    )
-    parser.add_argument(
-        '--min-position',
-        type=float,
-        help='Minimum position size in USDC (default: 10)'
-    )
-    
-    # Detection Parameters
-    parser.add_argument(
-        '--scan-interval',
-        type=int,
-        help='Scan interval in seconds (default: 30)'
-    )
-    parser.add_argument(
-        '--min-volume',
-        type=float,
-        help='Minimum 24h volume requirement (default: 100000)'
-    )
-    parser.add_argument(
-        '--min-market-cap',
-        type=float,
-        help='Minimum market cap requirement (default: 1000000)'
-    )
-    
-    # Logging
-    parser.add_argument(
-        '--log-level',
-        choices=['DEBUG', 'INFO', 'WARNING', 'ERROR'],
-        help='Log level (default: INFO)'
-    )
-    parser.add_argument(
-        '--log-file',
-        help='Log file path (default: trading_bot.log)'
-    )
+    # Trading parameters
+    parser.add_argument('--allocation', type=float, default=10, 
+                       help='USDC allocation percentage (default: 10)')
+    parser.add_argument('--max-trades', type=int, default=10, 
+                       help='Maximum trades per day (default: 10)')
+    parser.add_argument('--profit-take', type=float, default=50, 
+                       help='Take profit percentage (default: 50)')
+    parser.add_argument('--stop-loss', type=float, default=15, 
+                       help='Stop loss percentage (default: 15)')
+    parser.add_argument('--trailing-stop', type=float, default=20, 
+                       help='Trailing stop percentage (default: 20)')
+    parser.add_argument('--partial-take', action='store_true', default=True, 
+                       help='Enable partial profit taking (default: true)')
     
     # Database
-    parser.add_argument(
-        '--db-file',
-        help='Database file path (default: trades.db)'
-    )
+    parser.add_argument('--db-file', default='trades.db', 
+                       help='Database file path (default: trades.db)')
+    parser.add_argument('--clean-database', action='store_true', 
+                       help='Clean database before starting bot (removes all data)')
+    
+    # Notifications
+    parser.add_argument('--notifications', action='store_true', 
+                       help='Enable Telegram notifications (default: auto-detect)')
+    parser.add_argument('--no-notifications', action='store_true', 
+                       help='Disable Telegram notifications')
+    
+    # Consent configuration
+    parser.add_argument('--require-buy-consent', action='store_true', 
+                       help='Require user consent before executing buy trades')
+    parser.add_argument('--require-sell-consent', action='store_true', 
+                       help='Require user consent before executing sell trades')
+    parser.add_argument('--consent-timeout', type=int, default=60, 
+                       help='Consent request timeout in seconds (default: 60)')
+    
+    # Simulation arguments for testing
+    parser.add_argument("--simulate-new-listings", action="store_true",
+                       help="Simulate new listings for testing (testnet only)")
+    parser.add_argument("--simulation-interval", type=int, default=10,
+                       help="Interval in seconds between simulated listings (default: 10)")
+    parser.add_argument("--simulation-symbols", type=str, 
+                       default="TESTUSDC,FAKEUSDC,DEMOUSDC,BTCUSDC,ETHUSDC,ADAUSDC,DOTUSDC,LINKUSDC,UNIUSDC,MATICUSDC,AVAXUSDC,SOLUSDC,ATOMUSDC,NEARUSDC,ALGOUSDC,BNBUSDC,DOGEUSDC,XRPUSDC,LTCUSDC,BCHUSDC,ETCUSDC,XLMUSDC,TRXUSDC,VETUSDC,ICPUSDC,FILUSDC,THETAUSDC,HBARUSDC,MANAUSDC,SANDUSDC,AXSUSDC,CHZUSDC,ENJUSDC,GRTUSDC,AAVEUSDC,SNXUSDC,COMPUSDC,MKRUSDC,CRVUSDC,1INCHUSDC,ALPHAUSDC,ZENUSDC,STORJUSDC,ANKRUSDC,OCEANUSDC,RSRUSDC,CTSIUSDC,ALICEUSDC,BAKEUSDC,CAKEUSDC,EGLDUSDC,FTMUSDC,ONEUSDC,HOTUSDC,CHRUSDC,ROSEUSDC,SKLUSDC,ANKRUSDC,OCEANUSDC",
+                       help="Comma-separated list of symbols to simulate")
+    
+    # Web interface
+    parser.add_argument('--web', action='store_true', 
+                       help='Start web dashboard instead of CLI bot')
+    parser.add_argument('--web-host', default='127.0.0.1', 
+                       help='Web server host (default: 127.0.0.1)')
+    parser.add_argument('--web-port', type=int, default=8000, 
+                       help='Web server port (default: 8000)')
     
     return parser.parse_args()
 
+
 def create_config_from_args(args):
-    """Create configuration from command line arguments"""
-    config = Config()
+    """Create config from command line arguments"""
+    config = OptimizedConfig()
     
-    # Override testnet setting
-    config.BINANCE_TESTNET = args.testnet
+    # Override with command line arguments
+    if args.testnet:
+        config.BINANCE_TESTNET = True
+    elif args.live:
+        config.BINANCE_TESTNET = False
     
-    # Override API keys if provided
     if args.api_key:
         config.BINANCE_API_KEY = args.api_key
     if args.secret_key:
         config.BINANCE_SECRET_KEY = args.secret_key
     
-    # Override trading parameters
-    if args.allocation is not None:
-        config.ALLOCATION_PERCENTAGE = args.allocation
-    if args.max_trades is not None:
-        config.MAX_TRADES_PER_DAY = args.max_trades
-    if args.profit_take is not None:
-        config.PROFIT_TAKE_PERCENTAGE = args.profit_take
-    if args.stop_loss is not None:
-        config.STOP_LOSS_PERCENTAGE = args.stop_loss
+    # Speed settings
+    config.SCAN_INTERVAL_SECONDS = args.scan_interval
+    config.WEBSOCKET_ENABLED = args.websocket
     
-    # Override position sizing
-    if args.max_position is not None:
-        config.MAX_POSITION_SIZE_USDC = args.max_position
-    if args.min_position is not None:
-        config.MIN_POSITION_SIZE_USDC = args.min_position
+    # Logging settings - verbose by default for testnet
+    if args.verbose:
+        config.MINIMAL_LOGGING = False
+    elif args.minimal_logging:
+        config.MINIMAL_LOGGING = True
+    else:
+        # Default: verbose for testnet, minimal for live
+        config.MINIMAL_LOGGING = not config.BINANCE_TESTNET
     
-    # Override detection parameters
-    if args.scan_interval is not None:
-        config.SCAN_INTERVAL_SECONDS = args.scan_interval
-    if args.min_volume is not None:
-        config.MIN_VOLUME_24H = args.min_volume
-    if args.min_market_cap is not None:
-        config.MIN_MARKET_CAP = args.min_market_cap
+    # Trading settings
+    config.ALLOCATION_PERCENTAGE = args.allocation
+    config.MAX_TRADES_PER_DAY = args.max_trades
+    config.PROFIT_TAKE_PERCENTAGE = args.profit_take
+    config.STOP_LOSS_PERCENTAGE = args.stop_loss
+    config.TRAILING_STOP_PERCENTAGE = args.trailing_stop
+    config.PARTIAL_TAKE_PROFIT = args.partial_take
     
-    # Override logging
-    if args.log_level:
-        config.LOG_LEVEL = args.log_level
-    if args.log_file:
-        config.LOG_FILE = args.log_file
+    # Database
+    config.DATABASE_FILE = args.db_file
     
-    # Override database
-    if args.db_file:
-        config.DATABASE_FILE = args.db_file
+    # Notifications
+    if args.notifications:
+        config.ENABLE_NOTIFICATIONS = True
+    elif args.no_notifications:
+        config.ENABLE_NOTIFICATIONS = False
+    
+    # Simulation settings
+    config.SIMULATE_NEW_LISTINGS = args.simulate_new_listings
+    config.SIMULATION_INTERVAL_SECONDS = args.simulation_interval
+    config.SIMULATION_SYMBOLS = args.simulation_symbols.split(',')
+    config.SIMULATION_ENABLED = config.SIMULATE_NEW_LISTINGS and config.BINANCE_TESTNET
+    
+    # Consent configuration
+    if args.require_buy_consent:
+        config.REQUIRE_BUY_CONSENT = True
+    if args.require_sell_consent:
+        config.REQUIRE_SELL_CONSENT = True
+    
+    # Auto-enable consent when simulation is enabled (for testing)
+    if config.SIMULATION_ENABLED:
+        config.REQUIRE_BUY_CONSENT = True
+        config.REQUIRE_SELL_CONSENT = True
+    
+    config.CONSENT_TIMEOUT_SECONDS = args.consent_timeout
+    config.CONSENT_ENABLED = config.REQUIRE_BUY_CONSENT or config.REQUIRE_SELL_CONSENT
     
     return config
 
+
+def validate_config(config):
+    """Validate configuration before starting bot"""
+    if not validate_api_keys(config.BINANCE_API_KEY, config.BINANCE_SECRET_KEY):
+        print("❌ ERROR: Invalid or missing API keys!")
+        print("   Please set your Binance API keys in the .env file or use --api-key and --secret-key")
+        return False
+    
+    if config.BINANCE_TESTNET:
+        print("✅ Running in TESTNET mode (safe testing)")
+    else:
+        print("⚠️  Running in LIVE mode (real money)")
+        response = input("   Are you sure you want to continue? (yes/no): ")
+        if response.lower() != 'yes':
+            print("❌ Bot startup cancelled")
+            return False
+    
+    return True
+
+
 async def main():
     """Main entry point"""
+    import signal
+    import asyncio
+    
+    # Global shutdown flag
+    shutdown_event = asyncio.Event()
+    
+    def signal_handler(signum, frame):
+        print(f"\n🛑 Received signal {signum}, shutting down...")
+        shutdown_event.set()
+    
+    # Set up signal handlers
+    signal.signal(signal.SIGINT, signal_handler)
+    signal.signal(signal.SIGTERM, signal_handler)
+    
     try:
-        # Parse command line arguments
+        # Parse arguments
         args = parse_arguments()
         
-        # Create configuration from arguments
+        # Check if web dashboard is requested
+        if args.web:
+            await start_web_dashboard(args)
+            return
+        
+        # Create config
         config = create_config_from_args(args)
         
-        # Validate API keys
-        if not config.BINANCE_API_KEY or not config.BINANCE_SECRET_KEY:
-            logger.error("API key and secret key are required. Set them in .env file or use --api-key and --secret-key arguments.")
-            sys.exit(1)
+        # Validate configuration
+        if not validate_config(config):
+            return
+        
+        # Set up logging
+        setup_logger(config.MINIMAL_LOGGING, config.LOG_LEVEL)
+        
+        # Clean database if requested
+        if args.clean_database:
+            print("🧹 Cleaning database before bot start...")
+            try:
+                from snipper_bot.core.database import TradeDatabase
+                db = TradeDatabase(config.DATABASE_FILE)
+                result = db.clean_database()
+                print(f"✅ Database cleaned: {result['listings']} listings, {result['trades']} trades, {result['daily_trades']} daily records removed")
+            except Exception as e:
+                print(f"❌ Error cleaning database: {e}")
+                print("Continuing with bot start...")
         
         # Create and run bot
-        bot = TradingBot(config)
-        await bot.run()
+        bot = FastTradingBot(config)
+        
+        # Run bot with shutdown monitoring
+        bot_task = asyncio.create_task(bot.run())
+        shutdown_task = asyncio.create_task(shutdown_event.wait())
+        
+        # Wait for either bot completion or shutdown signal
+        done, pending = await asyncio.wait([bot_task, shutdown_task], return_when=asyncio.FIRST_COMPLETED)
+        
+        # If shutdown was triggered, stop the bot
+        if shutdown_task in done:
+            print("🛑 Shutdown signal received, stopping bot...")
+            bot.running = False
+            
+            # Cancel bot task if still running
+            if not bot_task.done():
+                bot_task.cancel()
+                try:
+                    await bot_task
+                except asyncio.CancelledError:
+                    pass
+        
+        # Cancel any remaining tasks
+        for task in pending:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         
     except KeyboardInterrupt:
-        logger.info("Bot stopped by user")
+        print("\n🛑 Bot stopped by user")
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+        print(f"❌ Fatal error: {e}")
         sys.exit(1)
+
+
+async def start_web_dashboard(args):
+    """Start the web dashboard"""
+    try:
+        from snipper_bot.web.api import run_web_server
+        
+        # Create config
+        config = create_config_from_args(args)
+        
+        print("🌐 Starting Snipper Bot Web Dashboard")
+        print("=" * 50)
+        print(f"📊 Server: http://{args.web_host}:{args.web_port}")
+        print(f"🤖 Mode: {'TESTNET' if config.BINANCE_TESTNET else 'LIVE'}")
+        print(f"🔑 API Keys: {'✅ Configured' if config.BINANCE_API_KEY else '❌ Missing'}")
+        print(f"💬 Telegram: {'✅ Configured' if config.TELEGRAM_BOT_TOKEN else '❌ Missing'}")
+        print()
+        print("Dashboard Features:")
+        print("  • Real-time bot monitoring and control")
+        print("  • Active positions with live P&L")
+        print("  • Trade history and analytics")
+        print("  • Configuration management")
+        print("  • WebSocket real-time updates")
+        print()
+        
+        if not config.BINANCE_TESTNET:
+            print("🚨 WARNING: LIVE mode selected - Real money trading!")
+            response = input("Are you sure you want to continue? (yes/no): ")
+            if response.lower() != 'yes':
+                print("❌ Web dashboard startup cancelled")
+                return
+        
+        print(f"🚀 Starting web server...")
+        print("🔗 Open your browser and navigate to the URL above")
+        print("🛑 Press Ctrl+C to stop the server")
+        print()
+        
+        # Run the web server (this blocks)
+        try:
+            await run_web_server(config, host=args.web_host, port=args.web_port)
+        except KeyboardInterrupt:
+            print("\n🛑 Web dashboard stopped by user")
+        except Exception as e:
+            print(f"❌ Web dashboard error: {e}")
+            raise
+        
+    except Exception as e:
+        print(f"❌ Error starting web dashboard: {e}")
+        sys.exit(1)
+
 
 if __name__ == "__main__":
     asyncio.run(main()) 

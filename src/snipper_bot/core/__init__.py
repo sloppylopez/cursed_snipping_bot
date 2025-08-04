@@ -1,9 +1,10 @@
 """
-Core bot functionality
+Core components for the Snipper Bot.
+
+This module contains the main bot logic and database operations.
 """
 
-# Optionally expose core classes
-# from .bot import Bot
-# from .database import Database
+from .bot import FastTradingBot
+from .database import TradeDatabase
 
-# __all__ = ['Bot', 'Database']
+__all__ = ["FastTradingBot", "TradeDatabase"]

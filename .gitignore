@@ -8,6 +8,12 @@
 *.sqlite
 *.sqlite3
 
+# Configuration files
+config.json
+bot_config.json
+dashboard_config.json
+user_config.json
+
 # Log files
 *.log
 logs/
@@ -37,10 +43,12 @@ MANIFEST
 
 # Virtual environments
 venv/
+.venv/
 env/
 ENV/
 env.bak/
 venv.bak/
+.venv.bak/
 
 # IDE
 .vscode/

@@ -1,13 +1,26 @@
 # Binance API Configuration
 # Use system environment variables for sensitive data (SECURE METHOD)
 # Set these in your system environment, then reference them here:
-BINANCE_API_KEY=${BINANCE_API_KEY}
-BINANCE_SECRET_KEY=${BINANCE_SECRET_KEY}
+
+# TESTNET API Keys (for safe testing with fake money)
+BINANCE_TESTNET_API_KEY=${BINANCE_TESTNET_API_KEY}
+BINANCE_TESTNET_SECRET_KEY=${BINANCE_TESTNET_SECRET_KEY}
+
+# LIVE API Keys (for real trading - BE CAREFUL!)
+BINANCE_LIVE_API_KEY=${BINANCE_LIVE_API_KEY}
+BINANCE_LIVE_SECRET_KEY=${BINANCE_LIVE_SECRET_KEY}
+
+# Mode Selection (true = testnet, false = live trading)
 BINANCE_TESTNET=true
 
 # Alternative: Direct values (LESS SECURE - only if you can't use system env vars)
-# BINANCE_API_KEY=your_actual_api_key_here
-# BINANCE_SECRET_KEY=your_actual_secret_key_here
+# TESTNET API Keys:
+# BINANCE_TESTNET_API_KEY=your_testnet_api_key_here
+# BINANCE_TESTNET_SECRET_KEY=your_testnet_secret_key_here
+
+# LIVE API Keys (BE CAREFUL - real money!):
+# BINANCE_LIVE_API_KEY=your_live_api_key_here
+# BINANCE_LIVE_SECRET_KEY=your_live_secret_key_here
 
 # Trading Configuration
 ALLOCATION_PERCENTAGE=10
@@ -43,4 +56,18 @@ TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
 
 # Alternative: Direct values (LESS SECURE)
 # TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
-# TELEGRAM_CHAT_ID=your_telegram_chat_id_here 
+# TELEGRAM_CHAT_ID=your_telegram_chat_id_here
+
+# Consent Configuration (Optional)
+# Set to true to require user consent before executing trades
+REQUIRE_BUY_CONSENT=false
+REQUIRE_SELL_CONSENT=false
+CONSENT_TIMEOUT_SECONDS=60
+
+# Simulation Configuration (for testing consent mechanism)
+SIMULATE_NEW_LISTINGS=false
+SIMULATION_INTERVAL_SECONDS=30
+SIMULATION_SYMBOLS=TESTUSDC,BTCUSDC,ETHUSDC,ADAUSDC,DOTUSDC,LINKUSDC,UNIUSDC
+
+# Shutdown Configuration
+FORCE_CLOSE_ON_SHUTDOWN=false 

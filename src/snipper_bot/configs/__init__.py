@@ -1,8 +1,9 @@
 """
-Configuration modules for the bot
+Configuration management for the Snipper Bot.
+
+This module contains different configuration classes and settings.
 """
 
-# Optionally expose configuration classes
-# from .optimized_config import Config
+from .optimized_config import OptimizedConfig
 
-# __all__ = ['Config']
+__all__ = ["OptimizedConfig"]

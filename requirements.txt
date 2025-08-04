@@ -1,4 +1,4 @@
-python-binance==1.0.19
+python-binance>=1.0.19
 websocket-client==1.6.4
 pandas==2.1.4
 numpy==1.24.3
@@ -7,4 +7,9 @@ asyncio==3.4.3
 aiohttp==3.12.14
 ccxt==4.1.77
 schedule==1.2.0
-loguru==0.7.2 
+loguru==0.7.2
+fastapi>=0.104.1
+uvicorn[standard]>=0.24.0
+websockets>=12.0
+jinja2>=3.1.2
+aiofiles>=23.2.1 
