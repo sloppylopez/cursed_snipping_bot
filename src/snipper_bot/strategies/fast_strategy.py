@@ -577,7 +577,7 @@ class FastTradingStrategy:
             logger.error(f"  Price change: {price_change_pct:.2f}%")
             logger.error(f"  Peak change: {peak_change_pct:.2f}%")
     
-    async def execute_sell_order(self, symbol: str, reason: str, current_price: float, skip_consent: bool = False):
+    async def execute_sell_order(self, symbol: str, reason: str, current_price: float = None, skip_consent: bool = False):
         """Execute sell order with minimal logging"""
         try:
             if symbol not in self.active_positions:
@@ -585,6 +585,21 @@ class FastTradingStrategy:
             
             position = self.active_positions[symbol]
             quantity = position['quantity']
+            
+            # Get current price if not provided (for manual close from dashboard)
+            if current_price is None:
+                current_price = await self.client.get_symbol_price(symbol)
+                if not current_price:
+                    self._handle_trade_error("price retrieval for sell order", symbol, Exception("Could not get current price for sell order"))
+                    return
+                logger.info(f"📊 Retrieved current price for {symbol}: ${current_price:.6f}")
+            
+            # Debug: Log entry price vs current price
+            entry_price = position['entry_price']
+            logger.info(f"🔍 Price comparison for {symbol}:")
+            logger.info(f"   Entry price: ${entry_price:.6f}")
+            logger.info(f"   Current price: ${current_price:.6f}")
+            logger.info(f"   Price difference: ${current_price - entry_price:.6f} ({((current_price - entry_price) / entry_price) * 100:.2f}%)")
             
             # Check for consent if required (skip for shutdown or manual close)
             logger.info(f"🔍 Consent check for SELL {symbol}:")
@@ -627,10 +642,65 @@ class FastTradingStrategy:
                 self._handle_trade_error("placing SELL order", symbol, Exception("Sell order placement failed - insufficient quantity or symbol not found"))
                 return
             
-            # Calculate P&L
+            # Debug: Log the order response to see what fields are available
+            logger.info(f"🔍 Order response for {symbol}: {order}")
+            
+            # Get the actual execution price from the order response
+            # For market orders, we need to calculate the average price from fills
+            actual_price = current_price  # fallback to provided price
+            
+            # Try to get fills from the order response
+            if order and 'fills' in order and order['fills']:
+                total_quantity = 0
+                total_value = 0
+                for fill in order['fills']:
+                    fill_qty = float(fill['qty'])
+                    fill_price = float(fill['price'])
+                    total_quantity += fill_qty
+                    total_value += fill_qty * fill_price
+                
+                if total_quantity > 0:
+                    actual_price = total_value / total_quantity
+                    logger.info(f"📊 Market order executed at average price: ${actual_price:.6f} for {symbol}")
+            else:
+                # If no fills in immediate response, try to get order status
+                if order and 'orderId' in order:
+                    logger.info(f"🔄 No fills in immediate response, trying to get order status for {symbol}")
+                    try:
+                        # Wait a moment for the order to be processed
+                        await asyncio.sleep(0.5)
+                        
+                        # Get order status from Binance
+                        order_status = self.client.get_order(symbol=symbol, orderId=order['orderId'])
+                        logger.info(f"🔍 Order status for {symbol}: {order_status}")
+                        
+                        if order_status and 'fills' in order_status and order_status['fills']:
+                            total_quantity = 0
+                            total_value = 0
+                            for fill in order_status['fills']:
+                                fill_qty = float(fill['qty'])
+                                fill_price = float(fill['price'])
+                                total_quantity += fill_qty
+                                total_value += fill_qty * fill_price
+                            
+                            if total_quantity > 0:
+                                actual_price = total_value / total_quantity
+                                logger.info(f"📊 Market order executed at average price (from status): ${actual_price:.6f} for {symbol}")
+                        else:
+                            logger.warning(f"⚠️ No fills found in order status for {symbol}, using current_price: ${current_price:.6f}")
+                    except Exception as e:
+                        logger.error(f"Error getting order status for {symbol}: {e}")
+                        logger.warning(f"⚠️ Using current_price as fallback: ${current_price:.6f}")
+                else:
+                    logger.warning(f"⚠️ No order ID found in response for {symbol}, using current_price: ${current_price:.6f}")
+                    logger.warning(f"   Order keys: {list(order.keys()) if order else 'None'}")
+                    if order and 'fills' in order:
+                        logger.warning(f"   Fills: {order['fills']}")
+            
+            # Calculate P&L using actual execution price
             entry_price = position['entry_price']
-            profit_loss = (current_price - entry_price) * quantity
-            profit_loss_pct = ((current_price - entry_price) / entry_price) * 100
+            profit_loss = (actual_price - entry_price) * quantity
+            profit_loss_pct = ((actual_price - entry_price) / entry_price) * 100
             
             # Get the listing_id from the original BUY trade
             listing_id = None
@@ -646,7 +716,7 @@ class FastTradingStrategy:
                 logger.error(f"Error getting listing_id for SELL trade {symbol}: {e}")
             
             # Record the SELL trade as a separate entry
-            total_sell_value = quantity * current_price
+            total_sell_value = quantity * actual_price
             sell_listing_data = {
                 'simulated': position.get('simulated', False),
                 'base_asset': symbol.replace('USDC', ''),
@@ -655,15 +725,15 @@ class FastTradingStrategy:
             
             # Record SELL trade with P&L and listing_id from original BUY trade
             if self.config.ASYNC_DATABASE:
-                asyncio.create_task(self.record_sell_trade_async(symbol, quantity, current_price, total_sell_value, profit_loss, sell_listing_data, listing_id))
+                asyncio.create_task(self.record_sell_trade_async(symbol, quantity, actual_price, total_sell_value, profit_loss, sell_listing_data, listing_id))
             else:
-                self.record_sell_trade_sync(symbol, quantity, current_price, total_sell_value, profit_loss, sell_listing_data, listing_id)
+                self.record_sell_trade_sync(symbol, quantity, actual_price, total_sell_value, profit_loss, sell_listing_data, listing_id)
             
             # Update the original BUY trade status to 'closed' and add P&L
             if self.config.ASYNC_DATABASE:
-                asyncio.create_task(self.update_trade_status_async(symbol, 'closed', current_price, profit_loss))
+                asyncio.create_task(self.update_trade_status_async(symbol, 'closed', actual_price, profit_loss))
             else:
-                self.update_trade_status_sync(symbol, 'closed', current_price, profit_loss)
+                self.update_trade_status_sync(symbol, 'closed', actual_price, profit_loss)
             
             # Send Telegram notification
             if self.bot:

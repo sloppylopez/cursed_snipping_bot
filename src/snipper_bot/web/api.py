@@ -812,12 +812,12 @@ class SnipperBotAPI:
                     
                     return {"message": f"Simulated position {symbol} closed successfully"}
                 
-                # For real positions, get current price and execute sell order
-                current_price = await self.bot.strategy.client.get_symbol_price(symbol)
+                # For real positions, get current price from active positions and execute sell order
+                current_price = await self.bot.client.get_symbol_price(symbol)
                 if not current_price:
                     raise HTTPException(status_code=400, detail=f"Could not get current price for {symbol}")
                 
-                # Close the position
+                logger.info(f"📊 API: Retrieved current price for {symbol}: ${current_price:.6f}")
                 await self.bot.strategy.execute_sell_order(symbol, 'MANUAL_CLOSE', current_price)
                 
                 # Broadcast the position close event

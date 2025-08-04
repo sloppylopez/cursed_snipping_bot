@@ -411,9 +411,9 @@
             </div>
         </div>
 
-        <div class="row">
-            <!-- Active Positions -->
-            <div class="col-lg-8 mb-4">
+        <!-- Active Positions -->
+        <div class="row mb-4">
+            <div class="col-12">
                 <div class="card">
                     <div class="card-header">
                         <h5 class="mb-0"><i class="fas fa-chart-line"></i> Active Positions</h5>
@@ -447,25 +447,11 @@
                     </div>
                 </div>
             </div>
-
-            <!-- P&L Chart -->
-            <div class="col-lg-4 mb-4">
-                <div class="card">
-                    <div class="card-header">
-                        <h5 class="mb-0"><i class="fas fa-chart-area"></i> P&L Chart</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="chart-container">
-                            <canvas id="pnlChart"></canvas>
-                        </div>
-                    </div>
-                </div>
-            </div>
         </div>
 
-        <div class="row">
-            <!-- Recent Trades -->
-            <div class="col-lg-8 mb-4">
+        <!-- Recent Trades -->
+        <div class="row mb-4">
+            <div class="col-12">
                 <div class="card">
                     <div class="card-header">
                         <h5 class="mb-0"><i class="fas fa-history"></i> Recent Trades</h5>
@@ -495,9 +481,26 @@
                     </div>
                 </div>
             </div>
+        </div>
+
+        <!-- P&L Chart and Recent Listings -->
+        <div class="row">
+            <!-- P&L Chart -->
+            <div class="col-lg-9 mb-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0"><i class="fas fa-chart-area"></i> P&L Chart</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container">
+                            <canvas id="pnlChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
 
             <!-- Recent Listings -->
-            <div class="col-lg-4 mb-4">
+            <div class="col-lg-3 mb-4">
                 <div class="card">
                     <div class="card-header">
                         <h5 class="mb-0"><i class="fas fa-list"></i> Recent Listings (7 days)</h5>
