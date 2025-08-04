@@ -33,20 +33,15 @@ class SnipperBotDashboard {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws`;
 
-        console.log('🔌 Initializing WebSocket connection to:', wsUrl);
-
         try {
             this.ws = new WebSocket(wsUrl);
 
             this.ws.onopen = () => {
-                console.log('✅ WebSocket connected successfully');
-                console.log('🔌 WebSocket readyState:', this.ws.readyState);
                 this.updateConnectionStatus(true);
                 this.reconnectAttempts = 0;
             };
 
             this.ws.onmessage = (event) => {
-                console.log('📨 Raw WebSocket message received:', event.data);
                 try {
                     const data = JSON.parse(event.data);
                     this.handleWebSocketMessage(data);
@@ -56,22 +51,15 @@ class SnipperBotDashboard {
             };
 
             this.ws.onclose = (event) => {
-                console.log('🔌 WebSocket disconnected', event.code, event.reason);
                 this.updateConnectionStatus(false);
                 this.scheduleReconnect();
             };
 
             this.ws.onerror = (error) => {
-                console.log('⚠️ WebSocket connection failed - server may not be running or WebSocket endpoint not available');
-                console.log('💡 Make sure the web server is running: python scripts/web_server.py --testnet');
-                console.log('🔌 WebSocket error details:', error);
                 this.updateConnectionStatus(false);
             };
 
         } catch (error) {
-            console.log('⚠️ WebSocket initialization failed - browser may not support WebSocket or server is down');
-            console.log('💡 Make sure the web server is running: python scripts/web_server.py --testnet');
-            console.log('🔌 WebSocket initialization error:', error);
             this.updateConnectionStatus(false);
             this.scheduleReconnect();
         }
@@ -80,13 +68,10 @@ class SnipperBotDashboard {
     scheduleReconnect() {
         if (this.reconnectAttempts < this.maxReconnectAttempts) {
             this.reconnectAttempts++;
-            console.log(`Attempting to reconnect (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
-
             setTimeout(() => {
                 this.initWebSocket();
             }, this.reconnectInterval);
         } else {
-            console.error('Max reconnection attempts reached');
             this.updateConnectionStatus(false);
         }
     }
@@ -102,21 +87,16 @@ class SnipperBotDashboard {
     }
 
     handleWebSocketMessage(data) {
-        console.log('📨 WebSocket message received:', data.type, data);
-        
         switch (data.type) {
             case 'status_update':
-                console.log('WebSocket status_update received - processing (uptime counter isolated)');
                 this.updateDashboard(data.data);
                 break;
             case 'bot_started':
-                console.log('🚀 WebSocket bot_started message received');
                 this.showNotification('Bot started successfully', 'success');
                 this.updateBotControls(true);
                 this.loadStatus();
                 break;
             case 'bot_stopped':
-                console.log('🛑 WebSocket bot_stopped message received');
                 this.showNotification('Bot stopped successfully', 'info');
                 this.updateBotControls(false);
                 break;
@@ -631,7 +611,7 @@ class SnipperBotDashboard {
                 allocation_percentage: parseFloat(document.getElementById('allocationPercentage').value),
                 max_trades_per_day: parseInt(document.getElementById('maxTradesPerDay').value),
                 profit_take_percentage: parseFloat(document.getElementById('profitTakePercentage').value),
-                stop_loss_percentage: parseFloat(document.getElementById('stopLossPercentage').value),
+                stop_loss_percentage: parseFloat(document.getElementById('configStopLossPercentage').value),
                 trailing_stop_percentage: parseFloat(document.getElementById('trailingStopPercentage').value),
                 
                 // Notification Settings
@@ -773,7 +753,7 @@ class SnipperBotDashboard {
         document.getElementById('allocationPercentage').value = config.allocation_percentage;
         document.getElementById('maxTradesPerDay').value = config.max_trades_per_day;
         document.getElementById('profitTakePercentage').value = config.profit_take_percentage;
-        document.getElementById('stopLossPercentage').value = config.stop_loss_percentage;
+        document.getElementById('configStopLossPercentage').value = config.stop_loss_percentage;
         document.getElementById('trailingStopPercentage').value = config.trailing_stop_percentage;
         document.getElementById('scanIntervalSeconds').value = config.scan_interval_seconds;
         document.getElementById('minimalLogging').checked = config.minimal_logging;
@@ -799,7 +779,7 @@ class SnipperBotDashboard {
         document.getElementById('allocationPercentage').value = config.allocation_percentage;
         document.getElementById('maxTradesPerDay').value = config.max_trades_per_day;
         document.getElementById('profitTakePercentage').value = config.profit_take_percentage;
-        document.getElementById('stopLossPercentage').value = config.stop_loss_percentage;
+        document.getElementById('configStopLossPercentage').value = config.stop_loss_percentage;
         document.getElementById('trailingStopPercentage').value = config.trailing_stop_percentage;
         
         // Notification Settings
@@ -831,7 +811,7 @@ class SnipperBotDashboard {
                 allocation_percentage: parseFloat(document.getElementById('allocationPercentage').value),
                 max_trades_per_day: parseInt(document.getElementById('maxTradesPerDay').value),
                 profit_take_percentage: parseFloat(document.getElementById('profitTakePercentage').value),
-                stop_loss_percentage: parseFloat(document.getElementById('stopLossPercentage').value),
+                stop_loss_percentage: parseFloat(document.getElementById('configStopLossPercentage').value),
                 trailing_stop_percentage: parseFloat(document.getElementById('trailingStopPercentage').value),
                 
                 // Notification Settings
@@ -974,7 +954,6 @@ class SnipperBotDashboard {
             // Set modal values
             document.getElementById('stopLossSymbol').value = symbol;
             document.getElementById('defaultStopLoss').textContent = config.stop_loss_percentage || 15.0;
-            document.getElementById('stopLossPercentage').value = '';
             document.getElementById('stopLossPercentage').placeholder = config.stop_loss_percentage || 15.0;
             
             // Calculate and set stop loss price based on default percentage
@@ -985,16 +964,64 @@ class SnipperBotDashboard {
             // Add event listener for percentage change
             const percentageInput = document.getElementById('stopLossPercentage');
             const priceInput = document.getElementById('stopLossPrice');
+            const currentPriceElement = document.getElementById('currentPrice');
+            const refreshPriceBtn = document.getElementById('refreshPrice');
+            const priceTimestamp = document.getElementById('priceTimestamp');
             
-            const updatePrice = () => {
+            // Function to update current price
+            const updateCurrentPrice = async () => {
+                try {
+                    const response = await fetch(`/api/price/${symbol}`);
+                    if (response.ok) {
+                        const data = await response.json();
+                        currentPriceElement.textContent = data.price.toFixed(6);
+                        priceTimestamp.textContent = `Last updated: ${new Date(data.timestamp).toLocaleTimeString()}`;
+                    } else {
+                        currentPriceElement.textContent = 'Error';
+                        priceTimestamp.textContent = 'Failed to get price';
+                    }
+                } catch (error) {
+                    console.error('Error updating price:', error);
+                    currentPriceElement.textContent = 'Error';
+                    priceTimestamp.textContent = 'Failed to get price';
+                }
+            };
+            
+            // Function to update stop loss price based on percentage
+            const updateStopLossPrice = () => {
                 const percentage = parseFloat(percentageInput.value) || defaultPercentage;
                 const newPrice = position.entry_price * (1 - percentage / 100);
                 priceInput.value = newPrice.toFixed(6);
             };
 
-            // Remove existing listeners and add new one
-            percentageInput.removeEventListener('input', updatePrice);
-            percentageInput.addEventListener('input', updatePrice);
+            // Remove existing listeners and add new ones
+            percentageInput.removeEventListener('input', updateStopLossPrice);
+            percentageInput.addEventListener('input', updateStopLossPrice);
+            
+            // Add refresh price button listener
+            if (refreshPriceBtn) {
+                console.log('Setting up refresh button listener for:', refreshPriceBtn);
+                refreshPriceBtn.onclick = () => {
+                    console.log('Refresh button clicked!');
+                    updateCurrentPrice();
+                };
+            } else {
+                console.error('Refresh button not found!');
+            }
+            
+            // Initial price load
+            updateCurrentPrice();
+            
+            // Auto-refresh price every 30 seconds
+            const priceInterval = setInterval(updateCurrentPrice, 30000);
+            
+            // Clean up interval when modal is closed
+            const modalElement = document.getElementById('stopLossModal');
+            if (modalElement) {
+                modalElement.addEventListener('hidden.bs.modal', () => {
+                    clearInterval(priceInterval);
+                });
+            }
 
             // Show modal
             const modal = new bootstrap.Modal(document.getElementById('stopLossModal'));
@@ -1011,6 +1038,15 @@ class SnipperBotDashboard {
                 const isUsingDefault = isNaN(percentage) || percentageInput.value.trim() === '';
                 const finalPercentage = isUsingDefault ? defaultPercentage : percentage;
                 
+                // Debug logging
+                console.log('Stop Loss Debug:', {
+                    inputValue: percentageInput.value,
+                    parsedPercentage: percentage,
+                    isUsingDefault: isUsingDefault,
+                    finalPercentage: finalPercentage,
+                    defaultPercentage: defaultPercentage
+                });
+                
                 // Validate percentage
                 if (finalPercentage <= 0 || finalPercentage > 100) {
                     this.showNotification('Invalid stop loss percentage. Must be between 0 and 100.', 'error');
@@ -1021,16 +1057,20 @@ class SnipperBotDashboard {
                 saveButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Setting...';
                 saveButton.disabled = true;
 
+                const requestBody = {
+                    stop_loss_percentage: finalPercentage,
+                    use_default: isUsingDefault // Flag to indicate if using default
+                };
+                
+                console.log('Sending request body:', requestBody);
+
                 try {
                     const response = await fetch(`/api/position/stop-loss/${symbol}`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                         },
-                        body: JSON.stringify({
-                            stop_loss_percentage: finalPercentage,
-                            use_default: isUsingDefault // Flag to indicate if using default
-                        })
+                        body: JSON.stringify(requestBody)
                     });
 
                     if (!response.ok) {

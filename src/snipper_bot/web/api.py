@@ -1000,6 +1000,23 @@ class SnipperBotAPI:
                 logger.error(f"Full traceback: {traceback.format_exc()}")
                 raise HTTPException(status_code=500, detail=error_msg)
         
+        @self.app.get("/api/price/{symbol}")
+        async def get_symbol_price(symbol: str) -> Dict[str, Any]:
+            """Get current market price for a symbol"""
+            try:
+                if not self.bot or not self.bot.client:
+                    raise HTTPException(status_code=503, detail="Bot not initialized")
+                
+                price = await self.bot.client.get_symbol_price(symbol)
+                return {
+                    "price": price,
+                    "symbol": symbol,
+                    "timestamp": datetime.now().isoformat()
+                }
+            except Exception as e:
+                logger.error(f"Error getting price for {symbol}: {e}")
+                raise HTTPException(status_code=500, detail=str(e))
+
         @self.app.get("/api/listings")
         async def get_recent_listings(hours: int = 168) -> List[Dict]:
             """Get recent new listings (default: 7 days)"""
