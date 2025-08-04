@@ -547,33 +547,46 @@ class SnipperBotDashboard {
 
     async startBot() {
         try {
-            // Use default configuration for simple start
-            const defaultConfig = {
-                testnet: true,
-                scan_interval_seconds: 3,
-                verbose: false,
-                minimal_logging: false,
-                require_buy_consent: true,
-                require_sell_consent: true,
-                consent_timeout_seconds: 60,
-                simulate_new_listings: false,
-                simulation_interval_seconds: 60,
-                allocation_percentage: 10.0,
-                max_trades_per_day: 10,
-                profit_take_percentage: 50.0,
-                stop_loss_percentage: 15.0,
-                trailing_stop_percentage: 20.0,
-                enable_notifications: false,
-                telegram_bot_token: null,
-                telegram_chat_id: null
-            };
+            // First try to load existing bot config
+            let config;
+            try {
+                const configResponse = await fetch('/api/bot/config');
+                if (configResponse.ok) {
+                    config = await configResponse.json();
+                    console.log('📋 Using saved bot configuration');
+                } else {
+                    throw new Error('No saved config found');
+                }
+            } catch (error) {
+                // Fall back to default configuration if no saved config
+                console.log('📋 Using default configuration');
+                config = {
+                    testnet: true,
+                    scan_interval_seconds: 3,
+                    verbose: false,
+                    minimal_logging: false,
+                    require_buy_consent: true,
+                    require_sell_consent: true,
+                    consent_timeout_seconds: 60,
+                    simulate_new_listings: false,
+                    simulation_interval_seconds: 60,
+                    allocation_percentage: 10.0,
+                    max_trades_per_day: 10,
+                    profit_take_percentage: 50.0,
+                    stop_loss_percentage: 15.0,
+                    trailing_stop_percentage: 20.0,
+                    enable_notifications: false,
+                    telegram_bot_token: null,
+                    telegram_chat_id: null
+                };
+            }
 
             const response = await fetch('/api/bot/start', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(defaultConfig)
+                body: JSON.stringify(config)
             });
 
             if (!response.ok) {
