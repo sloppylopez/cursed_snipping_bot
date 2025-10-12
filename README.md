@@ -1,3 +1,20 @@
+# ai slop, again
+
+another *vibe coding* experiment that devolved into **AI-generated slop**.  
+turns out, not even the AI that helped build it can make it profitable.
+
+## outcome
+- started with hope, ended with spaghetti.  
+- profitability: negative.  
+- vibe: unkillable.  
+
+## what’s next
+ditching the “intelligent” stuff.  
+moving on to a **training bot that doesn’t use neural networks** —  
+something that actually runs, instead of just “learning” forever.
+
+> final verdict: fun idea, terrible business.
+
 # 🚀 Snipper Bot - Ultra-Fast Binance New Listing Sniper Bot
 
 A professional-grade Python trading bot that automatically detects and trades new coin listings on Binance with smart profit-taking strategies.
